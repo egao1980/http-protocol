@@ -111,8 +111,9 @@
 
 (defun %part-header-string (part)
   "Content-Disposition (+ Content-Type) lines and the blank line for PART.
-   name / filename go through mime-protocol (RFC 7578 quoting, filename*
-   for non-ASCII), so they cannot inject parameters or headers."
+   name / filename go through mime-protocol (RFC 7578 quoting; a non-ASCII
+   filename goes out as UTF-8 in filename, never as filename*, RFC 7578 4.2,
+   since mime-protocol 0.3.6), so they cannot inject parameters or headers."
   (let ((ct (getf part :content-type))
         (filename (let ((f (getf part :filename)))
                     (typecase f

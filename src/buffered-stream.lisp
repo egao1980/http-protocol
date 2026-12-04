@@ -49,15 +49,15 @@
                  :buffer (make-array buffer-size :element-type '(unsigned-byte 8))
                  :close-source-p close-source-p))
 
-(defgeneric stream-read-available (source buffer)
-  (:documentation
-   "Fill BUFFER from SOURCE for a buffered wrapper: block only until the first
-    octet (or EOF), then take what is already available. Returns the count,
-    0 at EOF. A full READ-SEQUENCE would wait for BUFFER-SIZE octets, which
-    deadlocks duplex bodies (gRPC bidi, SSE) whose peer waits for us first.")
-  (:method ((source stream) buffer)
-    "Portable fallback: READ-SEQUENCE — fine for sources that end or are in memory."
-    (read-sequence buffer source)))
+;;; STREAM-READ-AVAILABLE (SOURCE BUFFER) is compression-protocol's generic,
+;;; imported and exported here: fill BUFFER from 0 with what SOURCE has
+;;; ready, blocking for the first octet only; 0 only at EOF. A full
+;;; READ-SEQUENCE would wait for BUFFER-SIZE octets, which holds back a
+;;; flushed block (SSE, gzip'd SSE: http-protocol#47) and deadlocks duplex
+;;; bodies (gRPC bidi) whose peer waits for us first. Its method for streams
+;;; takes the first octet, then what LISTEN reports (READ-SEQUENCE for
+;;; regular files and Gray streams without LISTEN). Backends' body streams,
+;;; the body pipe, this wrapper and the Content-Encoding decoders specialize it.
 
 (defmethod stream-read-available ((source http-body-pipe) buffer)
   (let ((b (read-byte source nil :eof)))
@@ -77,6 +77,25 @@
     (when (zerop n)
       (setf (buffered-stream-eof-p s) t))
     n))
+
+(defmethod stream-read-available ((s buffered-binary-input-stream) buffer)
+  "What is buffered, else one refill: a wrapper over this one (a pooled body,
+   another buffered stream) passes each block through as it arrives."
+  (let ((end (length buffer)))
+    (cond ((zerop end) 0)
+          ((and (>= (buffered-stream-start s) (buffered-stream-end s))
+                (zerop (%buffered-refill s)))
+           0)
+          (t
+           (let* ((start (buffered-stream-start s))
+                  (n (min end (- (buffered-stream-end s) start))))
+             (replace buffer (buffered-stream-buffer s)
+                      :end1 n :start2 start :end2 (+ start n))
+             (incf (buffered-stream-start s) n)
+             n)))))
+
+(defmethod stream-read-available ((s octet-input-stream) buffer)
+  (read-sequence buffer s))
 
 (defmethod trivial-gray-streams:stream-read-byte ((s buffered-binary-input-stream))
   (when (>= (buffered-stream-start s) (buffered-stream-end s))

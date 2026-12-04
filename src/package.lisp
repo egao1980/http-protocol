@@ -1,5 +1,10 @@
 (defpackage #:http-protocol
   (:use #:cl)
+  ;; One generic for "what is ready" across the body pipe, the buffered
+  ;; wrapper, backends' body streams and Content-Encoding decoders.
+  ;; Shadowing: an image that already has an older HTTP-PROTOCOL (with its
+  ;; own STREAM-READ-AVAILABLE) redefines the package without a conflict.
+  (:shadowing-import-from #:compression-protocol #:stream-read-available)
   (:export #:http-error
            ;; secret header values (redacted when printed)
            #:secret
@@ -53,7 +58,6 @@
            #:make-buffered-binary-input-stream
            #:buffered-binary-input-stream
            #:buffered-stream-source
-           #:stream-read-available
            #:*http-stream-buffer-size*
            #:copy-stream
            #:prepare-request-content
@@ -333,3 +337,8 @@
            #:*http-stream-buffer-size*
            #:*http-backend*
            #:*http-client*))
+
+;;; Exported here, not in DEFPACKAGE's :EXPORT, so the DEFPACKAGE is the same
+;;; whatever order an implementation processes its options in.
+(eval-when (:compile-toplevel :load-toplevel :execute)
+  (export 'compression-protocol:stream-read-available '#:http-protocol))

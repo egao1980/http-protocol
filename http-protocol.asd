@@ -1,10 +1,11 @@
 (defsystem "http-protocol"
-  :version "0.4.6"
+  :version "0.5.0"
   :description "CLOS HTTP client protocol for cl-stack (generics + Content-Encoding + facade)"
   :author "egao1980"
   :license "MIT"
   :depends-on ("trivial-gray-streams" "blackbird" "cl-cookie" "quri"
-               "encoding-protocol" (:version "mime-protocol" "0.2.0")
+               "encoding-protocol" (:version "compression-protocol" "0.6.0")
+               (:version "mime-protocol" "0.2.0")
                "babel" "bordeaux-threads")
   :serial t
   :pathname "src"
@@ -36,6 +37,8 @@
 
 (defsystem "http-protocol/tests"
   :depends-on ("http-protocol" "rove"
+               ;; live-decode-test: a real gzip decoder and the paced source
+               "http-encoding-chipz" "compression-protocol/testing"
                ;; proxy-test unsets env vars with sb-posix:unsetenv
                (:feature :sbcl (:require "sb-posix")))
   :pathname "tests"
@@ -44,6 +47,7 @@
                (:file "protocol-test")
                (:file "http-version-test")
                (:file "body-stream-test")
+               (:file "live-decode-test")
                (:file "multipart-test")
                (:file "form-test")
                (:file "serdes-test")

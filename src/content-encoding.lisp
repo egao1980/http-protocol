@@ -167,23 +167,7 @@ absent backend is not looked up (and LOAD-SYSTEM'd) on every request.")
   (:documentation
    "Decode HTTP Content-Encoding CODING over INPUT.
     Octets → octet vector; binary input stream → decompressing stream.
-    Backends specialize on coding keywords.
-
-    A decoding stream must stream live (http-protocol#47): a server that
-    flushes one compressed block per event (gzip'd text/event-stream) and
-    then waits must have that event reach the reader before it sends the
-    next. So the stream:
-    - pulls from INPUT with STREAM-READ-AVAILABLE: the first octet
-      blocking, then only what is ready, never a full buffer;
-    - specializes STREAM-READ-AVAILABLE to return what its ready input
-      decodes to (a short read; 0 only at the real end), which
-      WRAP-RESPONSE-BODY-STREAM's buffered wrapper calls on each refill;
-    - answers CL:LISTEN true only when a decoded octet can be read without
-      waiting;
-    - keeps CL:READ-SEQUENCE semantics (fill the sequence or reach the end).
-    gzip/deflate (compression-backend-chipz), br (cl-stack-brotli) and
-    zstd (cl-stack-zstd) do this. snappy is a one-shot block format: its
-    stream decodes once the whole body has arrived."))
+    Backends specialize on coding keywords."))
 
 (defgeneric encode-content-coding (coding input &key level quality)
   (:documentation

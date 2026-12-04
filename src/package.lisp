@@ -1,8 +1,5 @@
 (defpackage #:http-protocol
   (:use #:cl)
-  ;; One generic for "what is ready" across the body pipe, the buffered
-  ;; wrapper, backends' body streams and Content-Encoding decoders.
-  (:import-from #:compression-protocol #:stream-read-available)
   (:export #:http-error
            ;; secret header values (redacted when printed)
            #:secret

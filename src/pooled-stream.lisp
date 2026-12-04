@@ -87,13 +87,3 @@
 (defmethod close ((s pooled-body-stream) &key abort)
   (%pooled-release s :abort abort)
   (call-next-method))
-
-(defmethod stream-read-available ((s pooled-body-stream) buffer)
-  "The source's ready octets; the connection goes back at EOF."
-  (let ((src (pooled-stream-source s)))
-    (if (null src)
-        0
-        (let ((n (stream-read-available src buffer)))
-          (when (zerop n)
-            (%pooled-release s :abort nil))
-          n))))

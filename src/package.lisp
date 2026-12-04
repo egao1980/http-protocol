@@ -107,6 +107,7 @@
            #:http-client-pool
            #:http-client-verify
            #:http-client-http-version
+           #:http-client-defaults
            #:http-file
            #:http-file-p
            #:make-http-file

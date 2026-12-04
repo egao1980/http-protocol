@@ -34,7 +34,9 @@
                  "Preferred HTTP version: :auto (prefer 2) | :http/1.1 | :http/2.
                   Actual negotiated version is on RESPONSE-HTTP-VERSION.")
    (defaults :initarg :defaults :accessor http-client-defaults :initform nil
-             :documentation "Plist of extra backend-specific defaults.")))
+             :documentation "Plist of extra backend-specific defaults. A backend
+              reads its own keys (http-backend-async: :STRICT-TLS-EOF) and
+              ignores the rest.")))
 
 (defun http-client-p (x) (typep x 'http-client))
 

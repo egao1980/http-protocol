@@ -55,3 +55,42 @@
            (ng (content-coding-supported-p :snappy))
            (ok (= 1 probes)))
       (setf (fdefinition 'http-protocol::%probe-coding) orig))))
+
+(deftest coding-probe-is-serialised-across-threads
+  "Worker threads making their first request at once used to probe (ASDF
+find-system / load-system) concurrently; ASDF is not thread-safe."
+  (let ((table (make-hash-table :test #'eq))
+        (probes 0)
+        (inside 0)
+        (overlap nil)
+        (count-lock (bt:make-lock "probe count"))
+        (orig (fdefinition 'http-protocol::%probe-coding)))
+    (unwind-protect
+         (progn
+           (setf (fdefinition 'http-protocol::%probe-coding)
+                 (lambda (c)
+                   (declare (ignore c))
+                   (bt:with-lock-held (count-lock)
+                     (incf probes)
+                     (when (plusp (incf inside)) (when (> inside 1) (setf overlap t))))
+                   (sleep 0.05)
+                   (bt:with-lock-held (count-lock) (decf inside))
+                   nil))
+           (mapc #'bt:join-thread
+                 (loop repeat 8
+                       collect (bt:make-thread
+                                (lambda ()
+                                  (let ((http-protocol::*coding-availability* table))
+                                    (content-coding-supported-p :snappy)))))))
+      (setf (fdefinition 'http-protocol::%probe-coding) orig))
+    (ok (not overlap) "no two probes at once")
+    (ok (= 1 probes) "probed once")))
+
+(deftest broken-system-definition-is-not-signalled
+  "FIND-SYSTEM itself can signal (a broken .asd); the soft-load must not."
+  (let ((asdf:*system-definition-search-functions*
+          (cons (lambda (name)
+                  (when (equal name "zz-http-protocol-broken")
+                    (error "broken .asd")))
+                asdf:*system-definition-search-functions*)))
+    (ok (null (http-protocol::%try-asdf-system "zz-http-protocol-broken")))))

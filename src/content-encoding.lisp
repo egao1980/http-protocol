@@ -25,6 +25,10 @@
   "Probe results: coding → T, or :UNAVAILABLE. A miss is cached too, so an
 absent backend is not looked up (and LOAD-SYSTEM'd) on every request.")
 
+(defvar *coding-probe-lock* (bt:make-recursive-lock "http content-coding probe")
+  "Guards *CODING-AVAILABILITY* and the probe: ASDF (FIND-SYSTEM, LOAD-SYSTEM)
+is not thread-safe, and the first request may come from several threads.")
+
 (defun normalize-content-coding (coding)
   "Return a keyword coding (:gzip :deflate :br :zstd :snappy :identity) or NIL if blank."
   (etypecase coding
@@ -87,15 +91,15 @@ absent backend is not looked up (and LOAD-SYSTEM'd) on every request.")
            (and (hash-table-p table) (plusp (hash-table-count table)))))))
 
 (defun %try-asdf-system (name)
-  "Load NAME if present. Skips nested ASDF OPERATE during TEST-OP."
-  (let ((sys (asdf:find-system name nil)))
-    (cond ((null sys) nil)
-          ((asdf:component-loaded-p sys) t)
-          ((%nested-asdf-operate-p) nil)
-          (t
-           (handler-case
-               (progn (asdf:load-system sys) t)
-             (error () nil))))))
+  "Load NAME if present. Skips nested ASDF OPERATE during TEST-OP. A broken
+system definition counts as absent."
+  (handler-case
+      (let ((sys (asdf:find-system name nil)))
+        (cond ((null sys) nil)
+              ((asdf:component-loaded-p sys) t)
+              ((%nested-asdf-operate-p) nil)
+              (t (asdf:load-system sys) t)))
+    (error () nil)))
 
 ;; NOTINLINE: callers go through the function cell, so a test (or a
 ;; debugging session) can redefine it. ECL calls same-file functions directly.
@@ -121,18 +125,20 @@ absent backend is not looked up (and LOAD-SYSTEM'd) on every request.")
     (and sys (asdf:component-loaded-p sys))))
 
 (defun %coding-available-p (coding)
-  (let* ((c (normalize-content-coding coding))
-         (cached (gethash c *coding-availability*)))
-    (cond ((eq cached t) t)
-          ;; Re-probe a miss only once its backend got loaded by someone.
-          ((and (eq cached :unavailable) (not (%backend-loaded-p c))) nil)
-          (t (let ((result (%probe-coding c)))
-               (setf (gethash c *coding-availability*) (if result t :unavailable))
-               result)))))
+  (let ((c (normalize-content-coding coding)))
+    (bt:with-recursive-lock-held (*coding-probe-lock*)
+      (let ((cached (gethash c *coding-availability*)))
+        (cond ((eq cached t) t)
+              ;; Re-probe a miss only once its backend got loaded by someone.
+              ((and (eq cached :unavailable) (not (%backend-loaded-p c))) nil)
+              (t (let ((result (%probe-coding c)))
+                   (setf (gethash c *coding-availability*) (if result t :unavailable))
+                   result)))))))
 
 (defun %warn-missing (coding)
-  (unless (member coding *warned-missing-overlays*)
-    (push coding *warned-missing-overlays*)
+  (unless (bt:with-recursive-lock-held (*coding-probe-lock*)
+            (or (member coding *warned-missing-overlays*)
+                (progn (push coding *warned-missing-overlays*) nil)))
     (warn "Content-Encoding ~S unavailable (backend ~S not loaded); omitting from Accept-Encoding"
           coding
           (cdr (assoc coding *content-coding-systems*)))))

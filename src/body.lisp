@@ -81,6 +81,7 @@
 
    If the body is already a stream, return it (buffer-wrap if bare).
    If the body is an HTTP-FILE, stream its content.
+   If the body is a string, stream its UTF-8 octets.
    If the body is an octet vector, wrap with MAKE-OCTET-INPUT-STREAM
    (materialized case — prefer :WANT-STREAM T on the request for large bodies)."
   (let ((body (response-body response)))
@@ -96,10 +97,11 @@
            body
            (make-buffered-binary-input-stream body :buffer-size buffer-size
                                               :close-source-p nil)))
-      ((vectorp body)
-       (make-octet-input-stream body))
+      ;; Strings are vectors too: test them first (UTF-8, #67).
       ((stringp body)
        (make-octet-input-stream (coerce-to-octets body)))
+      ((vectorp body)
+       (make-octet-input-stream body))
       (t
        (error 'http-protocol-error
               :message (format nil "response body is not streamable: ~A"

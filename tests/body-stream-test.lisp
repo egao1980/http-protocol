@@ -78,6 +78,21 @@
     (with-open-stream (in (body-stream res))
       (ok (equalp #(10 11) (slurp-octets in))))))
 
+(deftest body-stream-from-string
+  "A string body streams its UTF-8 octets, also inside an HTTP-FILE (#67)."
+  (let ((utf8 (babel:string-to-octets "héllo ✓" :encoding :utf-8)))
+    (flet ((read-body (body)
+             (with-open-stream (in (body-stream
+                                    (make-instance 'http-response
+                                                   :status 200
+                                                   :headers (make-hash-table :test #'equal)
+                                                   :body body)))
+               (slurp-octets in))))
+      (ok (equalp (babel:string-to-octets "abc") (read-body "abc")))
+      (ok (equalp utf8 (read-body "héllo ✓")))
+      (ok (equalp utf8 (read-body (make-http-file "héllo ✓"))))
+      (ok (equalp #() (read-body ""))))))
+
 (deftest copy-stream-counts
   (uiop:with-temporary-file (:stream out :pathname path
                              :element-type '(unsigned-byte 8)

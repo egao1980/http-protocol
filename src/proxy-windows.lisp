@@ -65,9 +65,8 @@
   "Return (values value type-string) for NAME under KEY, or NIL."
   (unless (%windows-p)
     (return-from windows-reg-query nil))
-  (let* ((out (uiop:run-program
-               (list "reg" "query" key "/v" name)
-               :output :string :error-output nil :ignore-error-status t))
+  (let* ((out (nth-value 1 (process-protocol:run (list "reg" "query" key "/v" name)
+                                                :output :string :error-output nil)))
          (line (find-if (lambda (l) (search name l :test #'char-equal))
                         (uiop:split-string out :separator '(#\Newline))))
          (parts (and line

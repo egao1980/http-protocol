@@ -51,39 +51,23 @@
                               (cdr pair) (format nil "multipart field ~A" name)))))
           data))
 
-(defvar *boundary-random-state* nil
-  "RANDOM-STATE that multipart boundaries are drawn from: process-local, seeded
-   by (MAKE-RANDOM-STATE T) on first use (http-protocol#56). Not
-   CL:*RANDOM-STATE*, which starts out the same in every fresh SBCL image, so
-   the first boundary of each process would be the same string. Cleared before
-   an image is saved, so each run of a saved image seeds its own.")
-
-(defvar *boundary-lock* (bt:make-lock "http-protocol multipart boundary")
-  "Held while a boundary is drawn: a RANDOM-STATE is not safe to share
-   between threads.")
-
-(defun %reset-boundary-random-state ()
-  "Forget the boundary state; the next boundary seeds a fresh one. Runs
-   before an image is saved."
-  (setf *boundary-random-state* nil))
-
-(progn
-  ;; uiop:dump-image saves through save-lisp-and-die on SBCL, so SBCL's own
-  ;; hook covers both ways to save; the UIOP hook serves the other Lisps.
-  #+sbcl (pushnew '%reset-boundary-random-state sb-ext:*save-hooks*)
-  #-sbcl (uiop:register-image-dump-hook '%reset-boundary-random-state))
+(defun %boundary-hex ()
+  "32 lowercase hex digits, 128 random bits. With a secrets-protocol backend loaded
+   (crypto-backend-ironclad: the OS CSPRNG), they come from it. Without one,
+   each boundary draws from its own (MAKE-RANDOM-STATE T), which SBCL seeds
+   from /dev/urandom or CryptGenRandom; one draw per state, so the boundaries
+   a peer sees never reveal a generator state (http-protocol#59)."
+  (if secrets-protocol:*secrets-backend*
+      (secrets-protocol:token-hex 16)
+      (format nil "~(~32,'0x~)" (random (ash 1 128) (make-random-state t)))))
 
 (defun make-multipart-boundary ()
   "A fresh boundary: \"----cl-stack-\" and 32 lowercase hex digits, 128 bits
-   drawn from *BOUNDARY-RANDOM-STATE* (http-protocol#56). 45 characters, all
-   RFC 2046 bchars and HTTP token characters, so Content-Type needs no quotes.
-   MAKE-MULTIPART-BODY scans in-memory parts for it; streamed parts cannot be
-   scanned in advance and rely on these 128 random bits alone."
-  (let ((n (bt:with-lock-held (*boundary-lock*)
-             (random (ash 1 128)
-                     (or *boundary-random-state*
-                         (setf *boundary-random-state* (make-random-state t)))))))
-    (format nil "----cl-stack-~(~32,'0x~)" n)))
+   from %BOUNDARY-HEX. 45 characters, all RFC 2046 bchars and HTTP token
+   characters, so Content-Type needs no quotes. MAKE-MULTIPART-BODY scans
+   in-memory parts for it; streamed parts cannot be scanned in advance and
+   rely on these 128 random bits alone."
+  (concatenate 'string "----cl-stack-" (%boundary-hex)))
 
 (defun %part-body-length (part)
   (or (getf part :content-length)

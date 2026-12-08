@@ -53,6 +53,19 @@
                (content-disposition-filename
                 "attachment; filename*=ISO-8859-1''%63%61%66%E9"))))
 
+(deftest-parametrize cd-japanese-charsets
+    ((header expected)
+     :ids ("shift_jis" "sjis" "windows-31j" "euc-jp" "eucjp")
+     ;; Octets from Python: quote(name.encode("cp932" / "euc_jp")).
+     ("attachment; filename*=Shift_JIS''%93%FA%96%7B%8C%EA%82%CC%8E%91%97%BF.txt" "日本語の資料.txt")
+     ("attachment; filename*=SJIS''%B6%C0%B6%C5%87%40.txt" "ｶﾀｶﾅ①.txt")
+     ("attachment; filename*=windows-31j''%93%FA%96%7B%8C%EA%82%CC%8E%91%97%BF.txt" "日本語の資料.txt")
+     ("attachment; filename*=EUC-JP''%C6%FC%CB%DC%B8%EC%A4%CE%BB%F1%CE%C1.txt" "日本語の資料.txt")
+     ("attachment; filename=\"x.txt\"; filename*=eucjp''%C6%FC%CB%DC%B8%EC%A4%CE%BB%F1%CE%C1.txt" "日本語の資料.txt"))
+  ;; RFC 8187 lets a recipient decode any charset it knows; mail clients
+  ;; send these two (cp932 / euc-jp through encoding-protocol).
+  (ok (string= expected (content-disposition-filename header))))
+
 (deftest cd-unknown-charset-falls-back
   "RFC 8187: unsupported charset → ignore filename*; use filename="
   (ok (string= "fallback.txt"

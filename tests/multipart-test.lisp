@@ -195,19 +195,30 @@
       (ok (= (random (expt 2 62) before) (random (expt 2 62) *random-state*))
           "drawing a boundary leaves CL:*RANDOM-STATE* alone"))))
 
-(deftest multipart-boundary-fresh-image-seeding
-  "A fresh image has no boundary state yet (start-up, or a saved image whose
-   dump hook cleared it): it seeds its own, so two fresh images get different
-   first boundaries even under the same CL:*RANDOM-STATE*."
-  (let ((seed (make-random-state nil)))
-    (flet ((first-boundary ()
-             (let ((http-protocol::*boundary-random-state* nil)
-                   (*random-state* (make-random-state seed)))
-               (http-protocol::make-multipart-boundary))))
-      (ok (string/= (first-boundary) (first-boundary)))))
-  (ok (member 'http-protocol::%reset-boundary-random-state
-              #+sbcl sb-ext:*save-hooks* #-sbcl uiop:*image-dump-hook*)
-      "a saved image does not keep the state it was saved with"))
+(defclass %fixed-secrets (secrets-protocol:secrets-backend)
+  ((outputs :initarg :outputs :accessor %fixed-outputs))
+  (:documentation "Hands out OUTPUTS (octet vectors) in order."))
+
+(defmethod secrets-protocol:backend-random-bytes ((b %fixed-secrets) n)
+  (let ((octets (pop (%fixed-outputs b))))
+    (assert (= n (length octets)))
+    octets))
+
+(defun %octets-of (byte)
+  (make-array 16 :element-type '(unsigned-byte 8) :initial-element byte))
+
+(deftest multipart-boundary-from-secrets-backend
+  "http-protocol#45, #59: with a secrets-protocol backend the 128 bits come from it."
+  (let ((secrets-protocol:*secrets-backend*
+          (make-instance '%fixed-secrets :outputs (list (%octets-of #xab)))))
+    (ok (string= (format nil "----cl-stack-~{~A~}" (loop repeat 16 collect "ab"))
+                 (http-protocol::make-multipart-boundary)))))
+
+(deftest multipart-boundary-without-secrets-backend
+  "No backend: each boundary from its own OS-seeded state; still distinct."
+  (let ((secrets-protocol:*secrets-backend* nil))
+    (ok (string/= (http-protocol::make-multipart-boundary)
+                  (http-protocol::make-multipart-boundary)))))
 
 (deftest multipart-boundary-format
   "RFC 2046 5.1.1: 1-70 bchars; at least 128 random bits (32 hex digits)."
@@ -251,20 +262,17 @@
 
 (deftest multipart-generated-boundary-collision
   "When the drawn boundary occurs in a part, another one is drawn."
-  (let ((global (make-random-state nil))
-        (state (make-random-state t)))
-    (flet ((call-fresh (fn)
-             (let ((*random-state* (make-random-state global))
-                   (http-protocol::*boundary-random-state* (make-random-state state)))
-               (funcall fn))))
-      (let* ((drawn (call-fresh #'http-protocol::make-multipart-boundary))
-             (content (format nil "x~A--~A~Ay" (%crlf) drawn (%crlf))))
-        (multiple-value-bind (contents boundary)
-            (call-fresh (lambda ()
-                          (%multipart-round-trip
-                           nil `(("f" . (:content ,content :filename "a"))))))
-          (ok (string/= drawn boundary) "the colliding draw is skipped")
-          (ok (equalp (list (coerce-to-octets content)) contents)))))))
+  (let* ((drawn (format nil "----cl-stack-~A" (make-string 32 :initial-element #\c)))
+         (content (format nil "x~A--~A~Ay" (%crlf) drawn (%crlf)))
+         (secrets-protocol:*secrets-backend*
+           (make-instance '%fixed-secrets
+                          :outputs (list (%octets-of #xcc) (%octets-of #xdd)))))
+    (multiple-value-bind (contents boundary)
+        (%multipart-round-trip nil `(("f" . (:content ,content :filename "a"))))
+      (ok (string/= drawn boundary) "the colliding draw is skipped")
+      (ok (string= (format nil "----cl-stack-~A" (make-string 32 :initial-element #\d))
+                   boundary))
+      (ok (equalp (list (coerce-to-octets content)) contents)))))
 
 (deftest multipart-boundary-must-be-rfc-2046
   "A caller's :BOUNDARY must be 1-70 bchars, not ending in a space."

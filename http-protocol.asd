@@ -1,11 +1,13 @@
 (defsystem "http-protocol"
-  :version "0.5.2"
+  :version "0.5.3"
   :description "CLOS HTTP client protocol for cl-stack (generics + Content-Encoding + facade)"
   :author "egao1980"
   :license "MIT"
   :depends-on ("trivial-gray-streams" "blackbird" "cl-cookie" "quri"
                "encoding-protocol" (:version "compression-protocol" "0.6.0")
-               (:version "mime-protocol" "0.2.0")
+               (:version "mime-protocol" "0.4.1")
+               (:version "secrets-protocol" "0.1.3")
+               (:version "process-protocol" "0.4.2") (:version "process-backend-uiop" "0.3.5")
                "babel" "bordeaux-threads")
   :serial t
   :pathname "src"

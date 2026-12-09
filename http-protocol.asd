@@ -1,7 +1,7 @@
 (defsystem "http-protocol"
   :version "0.5.3"
   :description "CLOS HTTP client protocol for cl-stack (generics + Content-Encoding + facade)"
-  :author "egao1980"
+  :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ("trivial-gray-streams" "blackbird" "cl-cookie" "quri"
                "encoding-protocol" (:version "compression-protocol" "0.6.0")

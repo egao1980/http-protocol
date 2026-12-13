@@ -3,8 +3,25 @@
 ;;; Thin httpx-shaped helpers (API.md facade layer).
 ;;; Bodies are streams / octets / strings — no filesystem.
 
+(defun %facade-backend+client (backend client clientp)
+  "Backend and client for a facade call.
+   Backend: :BACKEND, else the :CLIENT's backend, else *HTTP-BACKEND*,
+   else the *HTTP-CLIENT*'s backend. Client: :CLIENT, else *HTTP-CLIENT*,
+   else a fresh client for the backend."
+  (let* ((client* (if clientp client http-protocol:*http-client*))
+         (backend (or backend
+                      (and clientp client (http-client-backend client))
+                      http-protocol:*http-backend*
+                      (and client* (http-client-backend client*))
+                      (error 'http-error
+                             :message "No HTTP backend: pass :backend or :client, or bind *http-backend*"))))
+    (values backend
+            (if (or clientp client*)
+                client*
+                (make-http-client backend)))))
+
 (defun request (method url &rest keys
-                &key (backend http-protocol:*http-backend*)
+                &key backend
                   (client nil clientp)
                   headers content data data-type form-data files params
                   timeout max-redirects cookies
@@ -13,7 +30,8 @@
                   (decompress t) (force-binary t) want-stream
                   raise-for-status
                 &allow-other-keys)
-  "Sync HTTP request. Uses *HTTP-BACKEND* / *HTTP-CLIENT* when not supplied.
+  "Sync HTTP request. Backend: :BACKEND, else the :CLIENT's backend, else
+   *HTTP-BACKEND*. Client: :CLIENT, else *HTTP-CLIENT*, else a fresh one.
    :PARAMS → query; :FORM-DATA → urlencoded; :FORM-DATA+:FILES/:FILES → multipart;
    :DATA + :DATA-TYPE → ENCODE-HTTP-DATA; :CONTENT → raw body."
   (declare (ignore headers content data data-type form-data files params
@@ -21,21 +39,16 @@
                    auth range
                    accept-encoding content-encoding decompress force-binary
                    want-stream raise-for-status))
-  (let* ((backend (or backend
-                      (or http-protocol:*http-backend*
-                          (error 'http-error :message "*http-backend* is not bound"))))
-         (client (if clientp
-                     client
-                     (or http-protocol:*http-client*
-                         (make-http-client backend))))
-         (req (apply #'make-http-request :method method :url url
-                     (loop for (k v) on keys by #'cddr
-                           unless (member k '(:backend :client))
-                             collect k and collect v)))
-         (res (send backend client req)))
-    (when (http-request-raise-for-status req)
-      (raise-for-status res))
-    res))
+  (multiple-value-bind (backend client)
+      (%facade-backend+client backend client clientp)
+    (let* ((req (apply #'make-http-request :method method :url url
+                       (loop for (k v) on keys by #'cddr
+                             unless (member k '(:backend :client))
+                               collect k and collect v)))
+           (res (send backend client req)))
+      (when (http-request-raise-for-status req)
+        (raise-for-status res))
+      res)))
 
 (defun get (url &rest keys &key &allow-other-keys)
   (apply #'request :get url keys))
@@ -59,7 +72,7 @@
   (apply #'request :delete url keys))
 
 (defun request-async (method url &rest keys
-                      &key (backend http-protocol:*http-backend*)
+                      &key backend
                         (client nil clientp)
                         headers content data data-type form-data files params
                         timeout max-redirects cookies
@@ -68,36 +81,32 @@
                         (decompress t) (force-binary t) want-stream
                         raise-for-status
                       &allow-other-keys)
-  "Async HTTP request → Blackbird promise of HTTP-RESPONSE."
+  "Async HTTP request → Blackbird promise of HTTP-RESPONSE.
+   Backend and client resolve as in REQUEST."
   (declare (ignore headers content data data-type form-data files params
                    timeout max-redirects cookies
                    auth range
                    accept-encoding content-encoding decompress force-binary
                    want-stream raise-for-status))
-  (let* ((backend (or backend
-                      (or http-protocol:*http-backend*
-                          (error 'http-error :message "*http-backend* is not bound"))))
-         (client (if clientp
-                     client
-                     (or http-protocol:*http-client*
-                         (make-http-client backend))))
-         (req (apply #'make-http-request :method method :url url
-                     (loop for (k v) on keys by #'cddr
-                           unless (member k '(:backend :client))
-                             collect k and collect v))))
-    (blackbird:with-promise (resolve reject)
-      (send-async
-       backend client req
-       :callback
-       (lambda (res)
-         (if (http-request-raise-for-status req)
-             (handler-case
-                 (progn
-                   (raise-for-status res)
-                   (resolve res))
-               (error (e) (reject e)))
-             (resolve res)))
-       :error-callback (lambda (e) (reject e))))))
+  (multiple-value-bind (backend client)
+      (%facade-backend+client backend client clientp)
+    (let ((req (apply #'make-http-request :method method :url url
+                      (loop for (k v) on keys by #'cddr
+                            unless (member k '(:backend :client))
+                              collect k and collect v))))
+      (blackbird:with-promise (resolve reject)
+        (send-async
+         backend client req
+         :callback
+         (lambda (res)
+           (if (http-request-raise-for-status req)
+               (handler-case
+                   (progn
+                     (raise-for-status res)
+                     (resolve res))
+                 (error (e) (reject e)))
+               (resolve res)))
+         :error-callback (lambda (e) (reject e)))))))
 
 (defun get-async (url &rest keys &key &allow-other-keys)
   (apply #'request-async :get url keys))

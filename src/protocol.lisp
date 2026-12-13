@@ -44,6 +44,33 @@
         (setf (http-client-auth client) (%reveal-auth (http-client-auth client)))))
     request))
 
+(defvar *default-user-agent*
+  (format nil "http-protocol/~A"
+          #.(or (asdf:component-version (asdf:find-system "http-protocol" nil))
+                "0"))
+  "User-Agent value sent when neither the client nor the request names one.
+   NIL sends none. A client or request header overrides it; a User-Agent
+   header with a NIL value removes it (requests' headers={'User-Agent': None}).")
+
+(defun %user-agent-named-p (headers)
+  (some (lambda (pair)
+          (and (consp pair)
+               (string-equal (string (car pair)) "user-agent")))
+        headers))
+
+(defun apply-default-user-agent! (client request)
+  "Add *DEFAULT-USER-AGENT* to REQUEST's headers unless CLIENT or REQUEST
+   already names User-Agent (with any value, NIL included). Called by the
+   SEND / SEND-ASYNC :BEFORE methods; the caller's header list is not changed."
+  (let ((ua *default-user-agent*))
+    (unless (or (null ua)
+                (%user-agent-named-p (http-request-headers request))
+                (and client (%user-agent-named-p (http-client-headers client))))
+      (setf (http-request-headers request)
+            (append (http-request-headers request)
+                    (list (cons "User-Agent" ua))))))
+  request)
+
 (defgeneric send (backend client request &key)
   (:documentation
    "Perform REQUEST on CLIENT via BACKEND. Blocking → HTTP-RESPONSE.
@@ -55,6 +82,7 @@
   (:method :before ((backend http-backend) client request &key)
     (apply-client-base-url! client request)
     (finalize-request-url! request)
+    (apply-default-user-agent! client request)
     (unless (backend-keeps-secrets-p backend)
       (reveal-request-secrets! client request))
     (let ((pref (effective-http-version client request)))
@@ -85,6 +113,7 @@
     (declare (ignore callback error-callback))
     (apply-client-base-url! client request)
     (finalize-request-url! request)
+    (apply-default-user-agent! client request)
     (unless (backend-keeps-secrets-p backend)
       (reveal-request-secrets! client request))
     (let ((pref (effective-http-version client request)))

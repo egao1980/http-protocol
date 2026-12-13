@@ -284,7 +284,9 @@
            #:proxy-tls-unsupported-proxy
            #:proxy-tls-unsupported-backend
            #:proxy-tls-p
-           #:redact-proxy-url))
+           #:redact-proxy-url
+           #:*default-user-agent*
+           #:apply-default-user-agent!))
 
 (defpackage #:http
   (:use #:cl #:http-protocol)

@@ -96,10 +96,19 @@ find-system / load-system) concurrently; ASDF is not thread-safe."
     (ok (null (http-protocol::%try-asdf-system "zz-http-protocol-broken")))))
 
 (deftest nested-asdf-operate-detected
-  "Soft-load sees an action ASDF is visiting (issue #66)."
-  (let ((sys (asdf:find-system "http-protocol")))
-    (asdf/session:with-asdf-session (:override t)
-      (ok (not (http-protocol::%nested-asdf-operate-p)) "fresh session: idle")
-      (asdf/action:while-visiting-action ((asdf:make-operation 'asdf:test-op) sys)
-                                         (ok (http-protocol::%nested-asdf-operate-p) "inside test-op"))
-      (ok (not (http-protocol::%nested-asdf-operate-p)) "after the visit"))))
+  "Soft-load sees an action ASDF is visiting (issue #66). ASDF/SESSION is
+ASDF 3.3+ (ECL bundles an older ASDF), so it is looked up at run time."
+  (if (null (find-package :asdf/session))
+      (skip "ASDF before 3.3: no ASDF/SESSION")
+      (let ((op (asdf:make-operation 'asdf:test-op))
+            (sys (asdf:find-system "http-protocol")))
+        (uiop:symbol-call
+         :asdf/session '#:call-with-asdf-session
+         (lambda ()
+           (ok (not (http-protocol::%nested-asdf-operate-p)) "fresh session: idle")
+           (uiop:symbol-call
+            :asdf/action '#:call-while-visiting-action op sys
+            (lambda ()
+              (ok (http-protocol::%nested-asdf-operate-p) "inside test-op")))
+           (ok (not (http-protocol::%nested-asdf-operate-p)) "after the visit"))
+         :override t))))

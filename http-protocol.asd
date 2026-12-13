@@ -1,5 +1,5 @@
 (defsystem "http-protocol"
-  :version "0.7.0"
+  :version "0.7.1"
   :description "CLOS HTTP client protocol for cl-stack (generics + Content-Encoding + facade)"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -46,6 +46,7 @@
   :pathname "tests"
   :serial t
   :components ((:file "package")
+               (:file "package-test")
                (:file "protocol-test")
                (:file "http-version-test")
                (:file "body-stream-test")

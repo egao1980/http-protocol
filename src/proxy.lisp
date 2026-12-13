@@ -374,12 +374,9 @@
 
 (defgeneric load-proxy-system-platform (config &key)
   (:documentation
-   "Platform part of LOAD-PROXY-SYSTEM (registry / WPAD). Default no-op.
-    Specialize on Windows to set SYSTEM-AUTOMATIC-P or concrete PROXY.
-    Must not override proxy/no-proxy already set from environment.")
-  (:method ((config http-proxy-config) &key)
-    (declare (ignore config))
-    nil))
+   "Platform part of LOAD-PROXY-SYSTEM (registry / WPAD).
+    The HTTP-PROXY-CONFIG method lives in proxy-windows.lisp: no-op off Windows.
+    Must not override proxy/no-proxy already set from environment."))
 
 (defgeneric evaluate-proxy-script (config uri &key script)
   (:documentation

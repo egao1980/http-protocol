@@ -61,14 +61,14 @@
 (defun apply-default-user-agent! (client request)
   "Add *DEFAULT-USER-AGENT* to REQUEST's headers unless CLIENT or REQUEST
    already names User-Agent (with any value, NIL included). Called by the
-   SEND / SEND-ASYNC :BEFORE methods; the caller's header list is not changed."
-  (let ((ua *default-user-agent*))
-    (unless (or (null ua)
-                (%user-agent-named-p (http-request-headers request))
-                (and client (%user-agent-named-p (http-client-headers client))))
-      (setf (http-request-headers request)
-            (append (http-request-headers request)
-                    (list (cons "User-Agent" ua))))))
+   SEND / SEND-ASYNC :BEFORE methods; the caller's header list is not changed.
+   With *DEFAULT-USER-AGENT* NIL it adds (\"User-Agent\" . NIL), so the choice
+   travels with REQUEST to a backend thread that does not see the binding (#83)."
+  (unless (or (%user-agent-named-p (http-request-headers request))
+              (and client (%user-agent-named-p (http-client-headers client))))
+    (setf (http-request-headers request)
+          (append (http-request-headers request)
+                  (list (cons "User-Agent" *default-user-agent*)))))
   request)
 
 (defgeneric send (backend client request &key)

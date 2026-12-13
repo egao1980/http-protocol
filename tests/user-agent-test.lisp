@@ -61,11 +61,32 @@
 
 (deftest default-user-agent-off
   (let ((*default-user-agent* nil))
-    (ok (null (%ua-values (http-request-headers
-                           (%sent-request :absent :absent))))))
+    (ok (notany #'identity (%ua-values (http-request-headers
+                                        (%sent-request :absent :absent))))))
   (let ((*default-user-agent* "app/9"))
     (ok (equal '("app/9") (%ua-values (http-request-headers
                                        (%sent-request :absent :absent)))))))
+
+(defclass thread-hop-backend (mock-async-backend) ()
+  (:documentation "SEND runs SEND-ASYNC on a new thread, as http-backend-async
+   does on its I/O thread: the caller's dynamic bindings are not seen there."))
+
+(defmethod send ((backend thread-hop-backend) client request &key)
+  (let ((res nil))
+    (bt:join-thread
+     (bt:make-thread
+      (lambda ()
+        (send-async backend client request
+                    :callback (lambda (r) (setf res r))))))
+    res))
+
+(deftest default-user-agent-off-across-threads
+  (testing "#83: a NIL binding holds when the backend hops threads"
+    (let* ((*default-user-agent* nil)
+           (res (get "https://example.com/hop"
+                     :backend (make-instance 'thread-hop-backend))))
+      (ok (notany #'identity
+                  (%ua-values (http-request-headers (response-request res))))))))
 
 (deftest default-user-agent-async
   (let ((*http-backend* (make-instance 'mock-async-backend))

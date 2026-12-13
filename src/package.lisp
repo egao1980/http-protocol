@@ -58,6 +58,7 @@
            #:make-buffered-binary-input-stream
            #:buffered-binary-input-stream
            #:buffered-stream-source
+           #:stream-read-available
            #:*http-stream-buffer-size*
            #:copy-stream
            #:prepare-request-content
@@ -340,8 +341,3 @@
            #:*http-stream-buffer-size*
            #:*http-backend*
            #:*http-client*))
-
-;;; Exported here, not in DEFPACKAGE's :EXPORT, so the DEFPACKAGE is the same
-;;; whatever order an implementation processes its options in.
-(eval-when (:compile-toplevel :load-toplevel :execute)
-  (export 'compression-protocol:stream-read-available '#:http-protocol))

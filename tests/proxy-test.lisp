@@ -130,6 +130,12 @@
                    (resolve-proxy cfg "https://example.com/")))
       (ok (null (resolve-proxy cfg "http://localhost/"))))))
 
+(deftest load-proxy-system-platform-default
+  "HTTP-PROXY-CONFIG method (#52): no-op without system proxy."
+  (let ((cfg (make-http-proxy-config :system nil)))
+    (ok (null (load-proxy-system-platform cfg)))
+    (ok (null (proxy-config-proxy cfg)))))
+
 (deftest manual-proxy-not-clobbered-by-system
   (let ((cfg (make-http-proxy-config :system nil)))
     (configure-proxy cfg :proxy "http://explicit:9")

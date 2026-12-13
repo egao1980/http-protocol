@@ -286,7 +286,8 @@
            #:proxy-tls-p
            #:redact-proxy-url
            #:*default-user-agent*
-           #:apply-default-user-agent!))
+           #:apply-default-user-agent!
+           #:merge-headers))
 
 (defpackage #:http
   (:use #:cl #:http-protocol)

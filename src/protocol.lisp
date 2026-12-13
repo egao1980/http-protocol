@@ -44,6 +44,42 @@
         (setf (http-client-auth client) (%reveal-auth (http-client-auth client)))))
     request))
 
+(defun %header-pair (entry)
+  "(name . value) for a header ENTRY: a cons, or a bare name (value NIL).
+   The name is downcased; a value that is not a string or SECRET is printed."
+  (let ((name (string-downcase (string (if (consp entry) (car entry) entry))))
+        (value (if (consp entry) (cdr entry) nil)))
+    (cons name (if (or (null value) (stringp value) (secret-p value))
+                   value
+                   (princ-to-string value)))))
+
+(defun merge-headers (client-headers request-headers &key keep-removed)
+  "One header alist from CLIENT-HEADERS (the session's) and REQUEST-HEADERS,
+   as requests merges session and request headers:
+   - names downcased; client headers first, then request headers;
+   - a request header replaces every client header of the same name;
+   - a NIL value removes the name (requests' None).
+   SECRET values are kept, other non-strings printed. Repeated names within
+   one list are all kept. The arguments are not changed.
+   KEEP-REMOVED: a removed name stays as one (name . NIL) entry, for a
+   backend whose library adds its own value when the name is missing."
+  (let* ((client (mapcar #'%header-pair client-headers))
+         (request (mapcar #'%header-pair request-headers))
+         (names (mapcar #'car request))
+         (merged (append (remove-if (lambda (pair)
+                                      (member (car pair) names :test #'string=))
+                                    client)
+                         request)))
+    (if keep-removed
+        (let ((seen '()))
+          (loop for pair in merged
+                when (cdr pair)
+                  collect pair
+                else unless (member (car pair) seen :test #'string=)
+                       do (push (car pair) seen)
+                       and collect (list (car pair))))
+        (remove nil merged :key #'cdr))))
+
 (defvar *default-user-agent*
   (format nil "http-protocol/~A"
           #.(or (asdf:component-version (asdf:find-system "http-protocol" nil))

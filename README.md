@@ -66,6 +66,20 @@ in backtraces, condition reports and `describe`. `reveal` unwraps it.
 For any other backend, `send` / `send-async` unwrap them first, so older
 backends keep working.
 
+## User-Agent
+
+Every request sends `User-Agent: http-protocol/<version>` unless the client
+or the request names one (the shape of requests' `python-requests/<version>`).
+
+```lisp
+(http:get url :headers '(("user-agent" . "my-app/1.0")))   ; override
+(http:get url :headers '(("user-agent" . nil)))            ; send none
+(let ((http-protocol:*default-user-agent* "my-app/1.0")) …)  ; new default; NIL = none
+```
+
+`send` / `send-async` add it in their `:before` methods
+(`apply-default-user-agent!`), so every backend sends the same header.
+
 **Brief:** [cl-stack `docs/capabilities/http-protocol.md`](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/http-protocol.md)
 
 ## Tracking

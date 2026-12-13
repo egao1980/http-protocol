@@ -80,6 +80,21 @@ or the request names one (the shape of requests' `python-requests/<version>`).
 `send` / `send-async` add it in their `:before` methods
 (`apply-default-user-agent!`), so every backend sends the same header.
 
+## Client and request headers
+
+Backends build the wire headers with `merge-headers`, the way requests merges
+session and request headers: a request header replaces the client header of the
+same name (any case), a NIL value removes the name.
+
+```lisp
+(http-protocol:merge-headers '(("User-Agent" . "app/1") ("Accept" . "a/b"))
+                             '(("user-agent" . "req/2") ("accept" . nil)))
+;; => (("user-agent" . "req/2"))
+```
+
+`:keep-removed t` keeps a removed name as `("name")`, for a library that adds
+its own value when the name is missing.
+
 **Brief:** [cl-stack `docs/capabilities/http-protocol.md`](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/http-protocol.md)
 
 ## Tracking

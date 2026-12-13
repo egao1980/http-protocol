@@ -81,14 +81,16 @@ is not thread-safe, and the first request may come from several threads.")
 (defun %octet-vector (input) (coerce-to-octets input))
 
 (defun %nested-asdf-operate-p ()
-  "True when ASDF is mid-OPERATE (soft-load must not nest)."
-  (let* ((session-sym (find-symbol "*ASDF-SESSION*" :asdf))
+  "True when ASDF is visiting an action (soft-load must not nest).
+ASDF 3.3 exports VISITING-ACTION-LIST from ASDF/SESSION; looked up at run
+time so an older ASDF reads as idle."
+  (let* ((pkg (find-package :asdf/session))
+         (session-sym (and pkg (find-symbol "*ASDF-SESSION*" pkg)))
          (session (and session-sym (boundp session-sym) (symbol-value session-sym)))
-         (visiting-sym (or (find-symbol "SESSION-VISITING-ACTION-SET" :asdf)
-                           (find-symbol "SESSION-VISITING-ACTION-SET" :asdf/session))))
+         (visiting-sym (and pkg (find-symbol "VISITING-ACTION-LIST" pkg))))
     (and session visiting-sym (fboundp visiting-sym)
-         (let ((table (ignore-errors (funcall visiting-sym session))))
-           (and (hash-table-p table) (plusp (hash-table-count table)))))))
+         (consp (ignore-errors (funcall visiting-sym session)))
+         t)))
 
 (defun %try-asdf-system (name)
   "Load NAME if present. Skips nested ASDF OPERATE during TEST-OP. A broken

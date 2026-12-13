@@ -94,3 +94,12 @@ find-system / load-system) concurrently; ASDF is not thread-safe."
                     (error "broken .asd")))
                 asdf:*system-definition-search-functions*)))
     (ok (null (http-protocol::%try-asdf-system "zz-http-protocol-broken")))))
+
+(deftest nested-asdf-operate-detected
+  "Soft-load sees an action ASDF is visiting (issue #66)."
+  (let ((sys (asdf:find-system "http-protocol")))
+    (asdf/session:with-asdf-session (:override t)
+      (ok (not (http-protocol::%nested-asdf-operate-p)) "fresh session: idle")
+      (asdf/action:while-visiting-action ((asdf:make-operation 'asdf:test-op) sys)
+                                         (ok (http-protocol::%nested-asdf-operate-p) "inside test-op"))
+      (ok (not (http-protocol::%nested-asdf-operate-p)) "after the visit"))))

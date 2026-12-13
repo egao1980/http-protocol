@@ -71,3 +71,54 @@
     (ok (not (null seen)))
     (ok (= 200 (response-status seen)))
     (ok (equalp (coerce-to-octets "async-ok") (response-body seen)))))
+
+(defclass client-capture-backend (mock-backend)
+  ((seen-client :initform nil :accessor seen-client)))
+
+(defmethod send :before ((backend client-capture-backend) client request &key)
+  (declare (ignore request))
+  (setf (seen-client backend) client))
+
+(deftest facade-backend-from-client
+  ;; #74: :client alone is enough; its backend is used.
+  (let* ((*http-backend* nil)
+         (*http-client* nil)
+         (backend (make-instance 'client-capture-backend))
+         (client (make-http-client backend))
+         (res (get "https://example.com/c" :client client)))
+    (ok (= 200 (response-status res)))
+    (ok (eq client (seen-client backend)))))
+
+(deftest facade-backend-from-bound-client
+  (let* ((*http-backend* nil)
+         (*http-client* (make-http-client (make-instance 'mock-backend)))
+         (res (get "https://example.com/d")))
+    (ok (= 200 (response-status res)))))
+
+(deftest facade-backend-explicit-wins
+  (let* ((*http-backend* nil)
+         (*http-client* nil)
+         (seen nil)
+         (client (make-http-client (make-instance 'mock-async-backend))))
+    (let ((res (get "https://example.com/e" :client client
+                                            :backend (make-instance 'mock-backend))))
+      (setf seen res))
+    (ok (= 200 (response-status seen)))
+    (ok (equalp (coerce-to-octets "ok") (response-body seen)))))
+
+(deftest facade-async-backend-from-client
+  (let* ((*http-backend* nil)
+         (*http-client* nil)
+         (client (make-http-client (make-instance 'mock-async-backend)))
+         (seen nil))
+    (blackbird:attach
+     (get-async "https://example.com/f" :client client)
+     (lambda (res) (setf seen res)))
+    (ok (not (null seen)))
+    (ok (equalp (coerce-to-octets "async-ok") (response-body seen)))))
+
+(deftest facade-no-backend-signals
+  (let ((*http-backend* nil)
+        (*http-client* nil))
+    (ok (signals (get "https://example.com/g") 'http-error))
+    (ok (signals (get-async "https://example.com/g") 'http-error))))

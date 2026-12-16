@@ -25,7 +25,7 @@
   "Probe results: coding → T, or :UNAVAILABLE. A miss is cached too, so an
 absent backend is not looked up (and LOAD-SYSTEM'd) on every request.")
 
-(defvar *coding-probe-lock* (bt:make-recursive-lock "http content-coding probe")
+(defvar *coding-probe-guard* (stack-concurrency:make-recursive-lock :name "http content-coding probe")
   "Guards *CODING-AVAILABILITY* and the probe: ASDF (FIND-SYSTEM, LOAD-SYSTEM)
 is not thread-safe, and the first request may come from several threads.")
 
@@ -75,7 +75,7 @@ is not thread-safe, and the first request may come from several threads.")
     ((vector (unsigned-byte 8))
      (make-array (length input) :element-type '(unsigned-byte 8) :initial-contents input))
     (string
-     (babel:string-to-octets input :encoding :utf-8))))
+     (encoding-protocol:encode-to-octets input :encoding :utf-8))))
 
 ;; Back-compat internal name used by around methods.
 (defun %octet-vector (input) (coerce-to-octets input))
@@ -92,16 +92,18 @@ time so an older ASDF reads as idle."
          (consp (ignore-errors (funcall visiting-sym session)))
          t)))
 
-(defun %try-asdf-system (name)
-  "Load NAME if present. Skips nested ASDF OPERATE during TEST-OP. A broken
-system definition counts as absent."
-  (handler-case
-      (let ((sys (asdf:find-system name nil)))
-        (cond ((null sys) nil)
-              ((asdf:component-loaded-p sys) t)
-              ((%nested-asdf-operate-p) nil)
-              (t (asdf:load-system sys) t)))
-    (error () nil)))
+(defun try-load-http-system (name)
+  "Load optional HTTP system NAME under the same lock as content-coding probes.
+Return T if loaded, NIL if missing, broken, or a nested ASDF operation
+would be needed. Call only with trusted system names."
+  (stack-concurrency:with-lock (*coding-probe-guard*)
+    (handler-case
+        (let ((sys (asdf:find-system name nil)))
+          (cond ((null sys) nil)
+                ((asdf:component-loaded-p sys) t)
+                ((%nested-asdf-operate-p) nil)
+                (t (asdf:load-system sys) t)))
+      (error () nil))))
 
 ;; NOTINLINE: callers go through the function cell, so a test (or a
 ;; debugging session) can redefine it. ECL calls same-file functions directly.
@@ -111,10 +113,10 @@ system definition counts as absent."
   (let* ((c (normalize-content-coding coding))
          (sys (cdr (assoc c *content-coding-systems*))))
     (and sys
-         (%try-asdf-system sys)
+         (try-load-http-system sys)
          (handler-case
              (let* ((raw (make-array 4 :element-type '(unsigned-byte 8)
-                                     :initial-contents '(1 2 3 4)))
+                                       :initial-contents '(1 2 3 4)))
                     (enc (encode-content-coding c raw))
                     (dec (decode-content-coding c enc)))
                (equalp raw dec))
@@ -128,7 +130,7 @@ system definition counts as absent."
 
 (defun %coding-available-p (coding)
   (let ((c (normalize-content-coding coding)))
-    (bt:with-recursive-lock-held (*coding-probe-lock*)
+    (stack-concurrency:with-lock (*coding-probe-guard*)
       (let ((cached (gethash c *coding-availability*)))
         (cond ((eq cached t) t)
               ;; Re-probe a miss only once its backend got loaded by someone.
@@ -138,7 +140,7 @@ system definition counts as absent."
                    result)))))))
 
 (defun %warn-missing (coding)
-  (unless (bt:with-recursive-lock-held (*coding-probe-lock*)
+  (unless (stack-concurrency:with-lock (*coding-probe-guard*)
             (or (member coding *warned-missing-overlays*)
                 (progn (push coding *warned-missing-overlays*) nil)))
     (warn "Content-Encoding ~S unavailable (backend ~S not loaded); omitting from Accept-Encoding"

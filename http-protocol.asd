@@ -1,5 +1,5 @@
 (defsystem "http-protocol"
-  :version "0.7.2"
+  :version "0.7.3"
   :description "CLOS HTTP client protocol for cl-stack (generics + Content-Encoding + facade)"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -8,8 +8,8 @@
                "encoding-protocol" (:version "compression-protocol" "0.6.0")
                (:version "mime-protocol" "0.4.1")
                (:version "secrets-protocol" "0.1.3")
-               (:version "process-protocol" "0.4.2") (:version "process-backend-uiop" "0.3.5")
-               "babel" "bordeaux-threads")
+               (:version "process-protocol" "0.5.0") (:version "process-backend-uiop" "0.3.5")
+               (:version "concurrency-protocol" "0.1.0"))
   :serial t
   :pathname "src"
   :components ((:file "package")
@@ -42,8 +42,7 @@
   :depends-on ("http-protocol" "rove"
                ;; live-decode-test: a real gzip decoder and the paced source
                "http-encoding-chipz" "compression-protocol/testing"
-               ;; proxy-test unsets env vars with sb-posix:unsetenv
-               (:feature :sbcl (:require "sb-posix")))
+               "babel")
   :pathname "tests"
   :serial t
   :components ((:file "package")
@@ -66,8 +65,8 @@
                (:file "proxy-test")
                (:file "pool-test"))
   :perform (test-op (o c)
-             (unless (symbol-call :rove :run c)
-               (error "tests failed for ~A" (component-name c)))))
+                    (unless (symbol-call :rove :run c)
+                      (error "tests failed for ~A" (component-name c)))))
 
 (defsystem "http-protocol/conformance"
   :description "Content-Encoding backend conformance suite (Rove)"

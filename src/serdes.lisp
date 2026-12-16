@@ -62,18 +62,18 @@
   (cond
     ((null body) #())
     ((typep body '(vector (unsigned-byte 8))) body)
-    ((stringp body) (babel:string-to-octets body :encoding :utf-8))
+    ((stringp body) (encoding-protocol:encode-to-octets body :encoding :utf-8))
     ((streamp body) (slurp-octets body))
     ((http-file-p body) (%body-as-octets (http-file-content body)))
     (t (error 'http-protocol-error
               :message (format nil "cannot decode body of type ~S" (type-of body))))))
 
 (defun %body-as-string (body)
-  (babel:octets-to-string (%body-as-octets body) :encoding :utf-8))
+  (encoding-protocol:decode-octets (%body-as-octets body) :encoding :utf-8))
 
 (defun %encoded-to-octets (encoded)
   (etypecase encoded
-    (string (babel:string-to-octets encoded :encoding :utf-8))
+    (string (encoding-protocol:encode-to-octets encoded :encoding :utf-8))
     ((vector (unsigned-byte 8)) encoded)))
 
 (defun %serdes-format-for-media-type (mt)
@@ -162,7 +162,7 @@
   (encode-http-data data (infer-encode-data-type data content-type) content-type))
 
 (defmethod encode-http-data ((data string) (type (eql :text)) content-type)
-  (let* ((octets (babel:string-to-octets data :encoding :utf-8))
+  (let* ((octets (encoding-protocol:encode-to-octets data :encoding :utf-8))
          (ct (or content-type "text/plain; charset=utf-8")))
     (values octets ct (length octets))))
 
@@ -170,7 +170,7 @@
   (let* ((octets (etypecase data
                    (null #())
                    ((vector (unsigned-byte 8)) data)
-                   (string (babel:string-to-octets data :encoding :utf-8))
+                   (string (encoding-protocol:encode-to-octets data :encoding :utf-8))
                    (stream (slurp-octets data))))
          (ct (or content-type "application/octet-stream")))
     (values octets ct (length octets))))

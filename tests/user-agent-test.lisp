@@ -73,8 +73,8 @@
 
 (defmethod send ((backend thread-hop-backend) client request &key)
   (let ((res nil))
-    (bt:join-thread
-     (bt:make-thread
+    (stack-concurrency:join-thread
+     (stack-concurrency:make-thread
       (lambda ()
         (send-async backend client request
                     :callback (lambda (r) (setf res r))))))

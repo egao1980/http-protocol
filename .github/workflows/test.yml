@@ -25,3 +25,6 @@ jobs:
       packages: read
     with:
       lisp: ecl
+      # Restored ECL fasls reported http-protocol/0.7.2 on 0.7.3
+      # and referenced the old native mutex package (run 49897873447).
+      dep-cache: "false"

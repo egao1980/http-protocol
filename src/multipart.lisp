@@ -74,7 +74,7 @@
       (let ((content (getf part :content)))
         (ctypecase content
           (null 0)
-          (string (length (babel:string-to-octets content :encoding :utf-8)))
+          (string (length (encoding-protocol:encode-to-octets content :encoding :utf-8)))
           ((vector (unsigned-byte 8)) (length content))
           (stream nil)))))
 
@@ -245,7 +245,7 @@
     (stream (values content nil))
     (string
      (values (make-octet-input-stream
-              (babel:string-to-octets content :encoding :utf-8))
+              (encoding-protocol:encode-to-octets content :encoding :utf-8))
              t))
     ((vector (unsigned-byte 8))
      (values (make-octet-input-stream content) t))
@@ -415,7 +415,7 @@
       (form-data
        (let ((octets (etypecase form-data
                        (list (encode-urlencoded form-data))
-                       (string (babel:string-to-octets form-data :encoding :utf-8))
+                       (string (encoding-protocol:encode-to-octets form-data :encoding :utf-8))
                        ((vector (unsigned-byte 8)) form-data))))
          (multiple-value-bind (wire ce)
              (prepare-request-content octets :coding coding)

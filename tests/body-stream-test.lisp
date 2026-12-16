@@ -32,10 +32,10 @@
          (hdr (make-array 5 :element-type '(unsigned-byte 8)))
          (got nil))
     (write-body-pipe pipe #(0 0 0 0 3 10 1 65))
-    (let ((th (bt:make-thread (lambda () (setf got (read-sequence hdr in))))))
+    (let ((th (stack-concurrency:make-thread (lambda () (setf got (read-sequence hdr in))))))
       (loop repeat 100 until got do (sleep 0.01))
       (unless got
-        (ignore-errors (bt:destroy-thread th)))
+        (ignore-errors (stack-concurrency:destroy-thread th)))
       (ok (eql 5 got) "read-sequence returned with the pipe still open")
       (ok (equalp #(0 0 0 0 3) hdr))
       ;; The rest of the first write is already buffered.

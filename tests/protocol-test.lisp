@@ -63,22 +63,22 @@ find-system / load-system) concurrently; ASDF is not thread-safe."
         (probes 0)
         (inside 0)
         (overlap nil)
-        (count-lock (bt:make-lock "probe count"))
+        (count-lock (stack-concurrency:make-lock :name "probe count"))
         (orig (fdefinition 'http-protocol::%probe-coding)))
     (unwind-protect
          (progn
            (setf (fdefinition 'http-protocol::%probe-coding)
                  (lambda (c)
                    (declare (ignore c))
-                   (bt:with-lock-held (count-lock)
+                   (stack-concurrency:with-lock (count-lock)
                      (incf probes)
                      (when (plusp (incf inside)) (when (> inside 1) (setf overlap t))))
                    (sleep 0.05)
-                   (bt:with-lock-held (count-lock) (decf inside))
+                   (stack-concurrency:with-lock (count-lock) (decf inside))
                    nil))
-           (mapc #'bt:join-thread
+           (mapc #'stack-concurrency:join-thread
                  (loop repeat 8
-                       collect (bt:make-thread
+                       collect (stack-concurrency:make-thread
                                 (lambda ()
                                   (let ((http-protocol::*coding-availability* table))
                                     (content-coding-supported-p :snappy)))))))
@@ -93,7 +93,11 @@ find-system / load-system) concurrently; ASDF is not thread-safe."
                   (when (equal name "zz-http-protocol-broken")
                     (error "broken .asd")))
                 asdf:*system-definition-search-functions*)))
-    (ok (null (http-protocol::%try-asdf-system "zz-http-protocol-broken")))))
+    (ok (null (http-protocol:try-load-http-system "zz-http-protocol-broken")))))
+
+(deftest optional-http-systems
+  (ok (eq t (http-protocol:try-load-http-system "http-protocol")))
+  (ok (null (http-protocol:try-load-http-system "zz-http-protocol-absent"))))
 
 (deftest nested-asdf-operate-detected
   "Soft-load sees an action ASDF is visiting (issue #66). ASDF/SESSION is

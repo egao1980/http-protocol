@@ -6,17 +6,16 @@
   (dolist (b bindings)
     (destructuring-bind (name value) b
       (unless value
-        #+sbcl (sb-posix:unsetenv name)
-        #-sbcl (setf (uiop:getenv name) ""))))
+        (process-protocol:unset-environment-variable name))))
   (dolist (b bindings)
     (destructuring-bind (name value) b
       (when value
-        (setf (uiop:getenv name) value)))))
+        (setf (process-protocol:environment-variable name) value)))))
 
 (defun %call-with-env (bindings thunk)
   "BINDINGS = ((name value)…); VALUE NIL unsets. Restores previous values."
   (let ((saved (mapcar (lambda (b)
-                         (list (first b) (uiop:getenv (first b))))
+                         (list (first b) (process-protocol:environment-variable (first b))))
                        bindings)))
     (unwind-protect
          (progn

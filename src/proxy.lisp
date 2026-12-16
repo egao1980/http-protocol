@@ -6,7 +6,7 @@
 
 (defun getenv-nonempty (&rest names)
   (loop for name in names
-        thereis (let ((v (uiop:getenv name)))
+        thereis (let ((v (process-protocol:environment-variable name)))
                   (and v (plusp (length v)) v))))
 
 (defun make-environment-proxy-alist (https http all)

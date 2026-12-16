@@ -25,7 +25,7 @@
   "Probe results: coding → T, or :UNAVAILABLE. A miss is cached too, so an
 absent backend is not looked up (and LOAD-SYSTEM'd) on every request.")
 
-(defvar *coding-probe-lock* (bt:make-recursive-lock "http content-coding probe")
+(defvar *coding-probe-guard* (stack-concurrency:make-recursive-lock :name "http content-coding probe")
   "Guards *CODING-AVAILABILITY* and the probe: ASDF (FIND-SYSTEM, LOAD-SYSTEM)
 is not thread-safe, and the first request may come from several threads.")
 
@@ -75,7 +75,7 @@ is not thread-safe, and the first request may come from several threads.")
     ((vector (unsigned-byte 8))
      (make-array (length input) :element-type '(unsigned-byte 8) :initial-contents input))
     (string
-     (babel:string-to-octets input :encoding :utf-8))))
+     (encoding-protocol:encode-to-octets input :encoding :utf-8))))
 
 ;; Back-compat internal name used by around methods.
 (defun %octet-vector (input) (coerce-to-octets input))
@@ -128,7 +128,7 @@ system definition counts as absent."
 
 (defun %coding-available-p (coding)
   (let ((c (normalize-content-coding coding)))
-    (bt:with-recursive-lock-held (*coding-probe-lock*)
+    (stack-concurrency:with-lock (*coding-probe-guard*)
       (let ((cached (gethash c *coding-availability*)))
         (cond ((eq cached t) t)
               ;; Re-probe a miss only once its backend got loaded by someone.
@@ -138,7 +138,7 @@ system definition counts as absent."
                    result)))))))
 
 (defun %warn-missing (coding)
-  (unless (bt:with-recursive-lock-held (*coding-probe-lock*)
+  (unless (stack-concurrency:with-lock (*coding-probe-guard*)
             (or (member coding *warned-missing-overlays*)
                 (progn (push coding *warned-missing-overlays*) nil)))
     (warn "Content-Encoding ~S unavailable (backend ~S not loaded); omitting from Accept-Encoding"

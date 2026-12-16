@@ -55,7 +55,7 @@
 
 (defun encode-urlencoded (data &key (space-to-plus t))
   "Encode DATA alist as application/x-www-form-urlencoded octets (WHATWG: + for space)."
-  (babel:string-to-octets
+  (encoding-protocol:encode-to-octets
    (quri:url-encode-params (normalize-form-alist data)
                            :space-to-plus space-to-plus)
    :encoding :utf-8))

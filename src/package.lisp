@@ -89,6 +89,7 @@
            #:content-disposition-filename
            #:slurp-octets
            #:coerce-to-octets
+           #:try-load-http-system
            #:content-coding-supported-p
            #:available-content-codings
            #:default-accept-encoding

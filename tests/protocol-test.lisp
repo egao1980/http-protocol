@@ -93,7 +93,11 @@ find-system / load-system) concurrently; ASDF is not thread-safe."
                   (when (equal name "zz-http-protocol-broken")
                     (error "broken .asd")))
                 asdf:*system-definition-search-functions*)))
-    (ok (null (http-protocol::%try-asdf-system "zz-http-protocol-broken")))))
+    (ok (null (http-protocol:try-load-http-system "zz-http-protocol-broken")))))
+
+(deftest optional-http-systems
+  (ok (eq t (http-protocol:try-load-http-system "http-protocol")))
+  (ok (null (http-protocol:try-load-http-system "zz-http-protocol-absent"))))
 
 (deftest nested-asdf-operate-detected
   "Soft-load sees an action ASDF is visiting (issue #66). ASDF/SESSION is

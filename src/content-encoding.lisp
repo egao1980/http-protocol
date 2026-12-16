@@ -92,16 +92,18 @@ time so an older ASDF reads as idle."
          (consp (ignore-errors (funcall visiting-sym session)))
          t)))
 
-(defun %try-asdf-system (name)
-  "Load NAME if present. Skips nested ASDF OPERATE during TEST-OP. A broken
-system definition counts as absent."
-  (handler-case
-      (let ((sys (asdf:find-system name nil)))
-        (cond ((null sys) nil)
-              ((asdf:component-loaded-p sys) t)
-              ((%nested-asdf-operate-p) nil)
-              (t (asdf:load-system sys) t)))
-    (error () nil)))
+(defun try-load-http-system (name)
+  "Load optional HTTP system NAME under the same lock as content-coding probes.
+Return T if loaded, NIL if missing, broken, or a nested ASDF operation
+would be needed. Call only with trusted system names."
+  (stack-concurrency:with-lock (*coding-probe-guard*)
+    (handler-case
+        (let ((sys (asdf:find-system name nil)))
+          (cond ((null sys) nil)
+                ((asdf:component-loaded-p sys) t)
+                ((%nested-asdf-operate-p) nil)
+                (t (asdf:load-system sys) t)))
+      (error () nil))))
 
 ;; NOTINLINE: callers go through the function cell, so a test (or a
 ;; debugging session) can redefine it. ECL calls same-file functions directly.
@@ -111,10 +113,10 @@ system definition counts as absent."
   (let* ((c (normalize-content-coding coding))
          (sys (cdr (assoc c *content-coding-systems*))))
     (and sys
-         (%try-asdf-system sys)
+         (try-load-http-system sys)
          (handler-case
              (let* ((raw (make-array 4 :element-type '(unsigned-byte 8)
-                                     :initial-contents '(1 2 3 4)))
+                                       :initial-contents '(1 2 3 4)))
                     (enc (encode-content-coding c raw))
                     (dec (decode-content-coding c enc)))
                (equalp raw dec))

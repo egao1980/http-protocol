@@ -3,10 +3,7 @@
   :description "CLOS HTTP client protocol for cl-stack (generics + Content-Encoding + facade)"
   :author "Nikolai Matiushev"
   :license "MIT"
-  :depends-on (;; ECL restores package references from precompiled dependencies
-               ;; before TEST-OP loads the runner (CI 49896592123).
-               (:feature :ecl "bordeaux-threads")
-               "trivial-gray-streams" "blackbird" "cl-cookie" "quri"
+  :depends-on ("trivial-gray-streams" "blackbird" "cl-cookie" "quri"
                "datetime-protocol"
                "encoding-protocol" (:version "compression-protocol" "0.6.0")
                (:version "mime-protocol" "0.4.1")

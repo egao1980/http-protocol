@@ -27,6 +27,18 @@ Facade package: `http` (`http:get`, `http:request`, …). Protocol package: `htt
                                                    :filename "x.bin")))))
 ```
 
+## Retry delays
+
+`http-protocol:retry-delay-seconds` honors a complete `Retry-After` field
+containing unsigned decimal seconds or an HTTP date (IMF-fixdate, RFC 850,
+or asctime). A date at or before the current time returns zero seconds.
+Future dates use the remaining time on the `datetime-protocol` clock.
+
+Missing or malformed values, including signed numbers and values such as
+`7s`, use the retry policy's exponential backoff. The same applies to delays
+too large for a double float. Set `:respect-retry-after nil` on
+`http-protocol:make-http-retry` to always use the policy delay.
+
 ## Multipart
 
 `:files` / `:form-data` content is a binary input stream, a string (sent as

@@ -47,10 +47,83 @@
 (defun %normalize-method (method)
   (intern (string-upcase (string method)) :keyword))
 
+(defun %retry-delay-digits (value)
+  ;; RFC 9110 delay-seconds is 1*DIGIT. Bound the integer conversion to
+  ;; values that can fit the double-float result, ignoring leading zeros.
+  (when (and (plusp (length value))
+             (every (lambda (c) (char<= #\0 c #\9)) value))
+    (let ((start (position-if-not (lambda (c) (char= c #\0)) value)))
+      (cond ((null start) 0)
+            ((<= (- (length value) start) 309)
+             (let ((n (parse-integer value :start start)))
+               (and (<= n most-positive-double-float) n)))))))
+
+(defun %retry-asctime-date (value)
+  ;; "Sun Nov  6 08:49:37 1994" -> IMF-fixdate. A single digit day
+  ;; has a space in place of the leading zero.
+  (when (and (every (lambda (i) (char= #\Space (char value i))) '(3 7 10 19))
+             (char/= #\0 (char value 8))
+             (char<= #\0 (char value 9) #\9))
+    (format nil "~A, ~A ~A ~A ~A GMT"
+            (subseq value 0 3) (substitute #\0 #\Space (subseq value 8 10))
+            (subseq value 4 7) (subseq value 20) (subseq value 11 19))))
+
+(defun %retry-rfc850-date (value now)
+  ;; "Sunday, 06-Nov-94 08:49:37 GMT" -> IMF-fixdate. RFC 9110 section
+  ;; 5.6.7 puts the end of the two-digit year window 50 years from now.
+  (let* ((split (- (length value) 24))
+         (weekday (subseq value 0 split))
+         (tail (subseq value split)))
+    (when (and (member weekday '("Monday" "Tuesday" "Wednesday" "Thursday"
+                                 "Friday" "Saturday" "Sunday") :test #'string=)
+               (string= tail ", " :end1 2)
+               (char= (char tail 4) #\-)
+               (char= (char tail 8) #\-)
+               (char<= #\0 (char tail 9) #\9)
+               (char<= #\0 (char tail 10) #\9))
+      (let* ((utc (datetime-protocol:instant-in-zone now datetime-protocol:+utc+))
+             ;; Feb 29 has no counterpart 50 years later.
+             (limit-date (datetime-protocol:date-add (datetime-protocol:zoned-moment-date utc)
+                                                     :years 50 :overflow :clamp))
+             (limit-year (datetime-protocol:date-year limit-date))
+             (yy (parse-integer tail :start 9 :end 11))
+             (year (- limit-year (mod (- limit-year yy) 100))))
+        (flet ((expand (year)
+                 (format nil "~A, ~A ~A ~4,'0D~A"
+                         (subseq weekday 0 3) (subseq tail 2 4)
+                         (subseq tail 5 8) year (subseq tail 11))))
+          (let ((candidate (expand year)))
+            (if (and (= year limit-year)
+                     (datetime-protocol:>
+                      (datetime-protocol:instant-in-zone
+                       (datetime-protocol:parse-http-date candidate) datetime-protocol:+utc+)
+                      (datetime-protocol:moment-in-zone
+                       (datetime-protocol:make-moment limit-date (datetime-protocol:zoned-moment-time utc))
+                       datetime-protocol:+utc+)))
+                (expand (- year 100))
+                candidate)))))))
+
+(defun %retry-date-seconds (value)
+  (let ((now (datetime-protocol:now)))
+    (handler-case
+        (let* ((imf (case (length value)
+                      (29 value)
+                      (24 (%retry-asctime-date value))
+                      ((30 31 32 33) (%retry-rfc850-date value now))))
+               (date (and imf (datetime-protocol:parse-http-date imf))))
+          ;; The general date parser tolerates missing zones and trailing
+          ;; text. Require the whole normalized field to round-trip.
+          (when (and date (string= imf (datetime-protocol:print-http-date date)))
+            (max 0 (/ (datetime-protocol:duration-total-nanos
+                       (datetime-protocol:- date now))
+                      1000000000))))
+      (datetime-protocol:datetime-parse-error () nil))))
+
 (defun %retry-after-seconds (response)
-  (let* ((raw (and response (response-header response :retry-after)))
-         (n (and raw (ignore-errors (parse-integer raw :junk-allowed t)))))
-    (and n (max 0 n))))
+  (let ((raw (and response (response-header response :retry-after))))
+    (when (stringp raw)
+      (let ((value (string-trim '(#\Space #\Tab) raw)))
+        (or (%retry-delay-digits value) (%retry-date-seconds value))))))
 
 (defgeneric retry-should-retry-p (retry attempt method &key status condition response)
   (:documentation

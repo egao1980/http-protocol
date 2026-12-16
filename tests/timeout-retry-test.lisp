@@ -33,12 +33,51 @@
     (ok (= 1.0d0 (retry-delay-seconds r 1)))
     (ok (= 2.0d0 (retry-delay-seconds r 2)))))
 
-(deftest retry-after-header
-  (let* ((r (make-http-retry :total 2 :backoff-factor 0.01))
-         (ht (make-hash-table :test #'equal))
-         (res (make-instance 'http-response :status 503 :headers ht :body #())))
-    (setf (gethash "retry-after" ht) "7")
-    (ok (= 7.0d0 (retry-delay-seconds r 1 :response res)))))
+(defun retry-after-delay (value &key (respect t) (now "Sun, 06 Nov 1994 08:48:37 GMT"))
+  (let* ((retry (make-http-retry :backoff-factor 0.5 :respect-retry-after respect))
+         (headers (make-hash-table :test #'equal))
+         (response (make-instance 'http-response :status 503 :headers headers :body #())))
+    (setf (gethash "retry-after" headers) value)
+    (datetime-protocol:with-fixed-clock
+        ((datetime-protocol:parse-http-date now))
+      (retry-delay-seconds retry 1 :response response))))
+
+(deftest-parametrize retry-after-header
+    ((value expected)
+     ("7" 7d0)
+     (" 0007 " 7d0)
+     ("0" 0d0)
+     ("Sun, 06 Nov 1994 08:49:37 GMT" 60d0)
+     ("Sun, 06 Nov 1994 08:48:37 GMT" 0d0)
+     ("Sun, 06 Nov 1994 08:47:37 GMT" 0d0)
+     ("Sunday, 06-Nov-94 08:49:37 GMT" 60d0)
+     ("Sun Nov  6 08:49:37 1994" 60d0)
+     ("Sunday, 06-Nov-44 08:48:37 GMT" 1577923200d0)
+     ;; One second past the 50-year boundary means 1944, not 2044.
+     ("Monday, 06-Nov-44 08:48:38 GMT" 0d0)
+     ("" 0.5d0)
+     ("7s" 0.5d0)
+     ("7.5" 0.5d0)
+     ("-7" 0.5d0)
+     ("+7" 0.5d0)
+     ("7, 8" 0.5d0)
+     ("later" 0.5d0)
+     ("Thu Nov 1  08:49:37 1994" 0.5d0)
+     ("Sun, 06 Nov 1994 08:49:37" 0.5d0)
+     ("Sun, 06 Nov 1994 08:49:37 UTC" 0.5d0)
+     ("Sun, 06 Nov 1994 08:49:37 GMT junk" 0.5d0)
+     ("Sun, 31 Feb 1994 08:49:37 GMT" 0.5d0))
+  (ok (eql expected (retry-after-delay value))))
+
+(deftest retry-after-policy
+  (ok (eql 7d0 (retry-after-delay (format nil "~C7~C" #\Tab #\Tab))))
+  (ok (eql 0.5d0 (retry-after-delay (make-string 500 :initial-element #\9))))
+  (ok (eql 0.5d0 (retry-after-delay "7" :respect nil)))
+  (ok (eql 0.5d0 (retry-after-delay "Sun, 06 Nov 1994 08:49:37 GMT" :respect nil))))
+
+(deftest retry-after-on-leap-day
+  (ok (eql 60d0 (retry-after-delay "Friday, 01-Mar-24 00:00:00 GMT"
+                                   :now "Thu, 29 Feb 2024 23:59:00 GMT"))))
 
 (deftest incomplete-response-is-a-retried-read-failure
   "http-backend-async#64: a response cut off by EOF is HTTP-INCOMPLETE-RESPONSE,

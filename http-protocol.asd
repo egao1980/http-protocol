@@ -4,6 +4,7 @@
   :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ("trivial-gray-streams" "blackbird" "cl-cookie" "quri"
+               "datetime-protocol"
                "encoding-protocol" (:version "compression-protocol" "0.6.0")
                (:version "mime-protocol" "0.4.1")
                (:version "secrets-protocol" "0.1.3")

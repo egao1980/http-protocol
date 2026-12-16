@@ -39,7 +39,10 @@
   :in-order-to ((test-op (test-op "http-protocol/tests"))))
 
 (defsystem "http-protocol/tests"
-  :depends-on ("http-protocol" "rove"
+  :depends-on (;; ECL restores compiled references to Rove's thread package
+               ;; before loading the test runner (CI 49895055090).
+               (:feature :ecl "bordeaux-threads")
+               "http-protocol" "rove"
                ;; live-decode-test: a real gzip decoder and the paced source
                "http-encoding-chipz" "compression-protocol/testing"
                "babel")

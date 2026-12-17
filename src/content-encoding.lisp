@@ -246,12 +246,98 @@ would be needed. Call only with trusted system names."
   (check-type source stream)
   (encode-content-coding coding source :level level :quality quality))
 
-(defun decode-content-codings (codings input)
-  "Apply CODINGS in reverse (wire order is outer-first)."
-  (reduce (lambda (acc coding)
-            (decode-content-coding coding acc))
-          (reverse codings)
-          :initial-value (if (streamp input) input (%octet-vector input))))
+;;; A decoded body under a cap (#96): counts what the decoders give and
+;;; signals HTTP-RESPONSE-TOO-LARGE past MAX-OCTETS, so a few KB that
+;;; inflate to GBs stop at the cap.
+
+(defclass capped-input-stream (trivial-gray-streams:fundamental-binary-input-stream)
+  ((source :initarg :source :reader capped-stream-source)
+   (limit :initarg :limit :reader capped-stream-limit)
+   (count :initform 0 :accessor capped-stream-count)))
+
+(defun %capped-count (s n)
+  (let ((total (+ (capped-stream-count s) n))
+        (limit (capped-stream-limit s)))
+    (when (> total limit)
+      (%response-too-large :max-response-body-octets limit
+                           (format nil "decoded body over ~D octets" limit)))
+    (setf (capped-stream-count s) total)
+    n))
+
+(defmethod stream-element-type ((s capped-input-stream))
+  '(unsigned-byte 8))
+
+(defmethod trivial-gray-streams:stream-listen ((s capped-input-stream))
+  (and (open-stream-p s) (listen (capped-stream-source s))))
+
+(defmethod trivial-gray-streams:stream-clear-input ((s capped-input-stream))
+  nil)
+
+(defmethod trivial-gray-streams:stream-read-byte ((s capped-input-stream))
+  (let ((b (read-byte (capped-stream-source s) nil :eof)))
+    (unless (eq b :eof)
+      (%capped-count s 1))
+    b))
+
+(defmethod trivial-gray-streams:stream-read-sequence
+    ((s capped-input-stream) seq start end &key)
+  (let ((pos (read-sequence seq (capped-stream-source s) :start start :end end)))
+    (%capped-count s (- pos start))
+    pos))
+
+(defmethod stream-read-available ((s capped-input-stream) buffer)
+  (%capped-count s (stream-read-available (capped-stream-source s) buffer)))
+
+(defmethod close ((s capped-input-stream) &key abort)
+  (when (open-stream-p s)
+    (ignore-errors (close (capped-stream-source s) :abort abort))
+    (call-next-method)))
+
+(defun %read-capped (stream max)
+  "STREAM read to the end into a simple octet vector; past MAX octets
+   HTTP-RESPONSE-TOO-LARGE (STREAM is a CAPPED-INPUT-STREAM)."
+  (let ((out (make-array (min max 65536)
+                         :element-type '(unsigned-byte 8)
+                         :adjustable t :fill-pointer 0))
+        (buf (make-array 65536 :element-type '(unsigned-byte 8))))
+    (loop for n = (read-sequence buf stream)
+          while (plusp n)
+          do (let ((old (length out)))
+               (when (> (+ old n) (array-dimension out 0))
+                 (setf out (adjust-array out (max (+ old n) (* 2 old))
+                                         :fill-pointer old)))
+               (setf (fill-pointer out) (+ old n))
+               (replace out buf :start1 old :end2 n)))
+    (coerce out '(simple-array (unsigned-byte 8) (*)))))
+
+(defun decode-content-codings (codings input &key max-octets max-codings)
+  "Apply CODINGS in reverse (wire order is outer-first) to INPUT (octets, a
+   string or a binary input stream): → decoded octets, or a decoding stream
+   for a stream.
+   MAX-CODINGS: more than that many CODINGS signal HTTP-RESPONSE-TOO-LARGE
+   (:MAX-CONTENT-CODINGS) before anything is decoded.
+   MAX-OCTETS: more decoded octets than that signal HTTP-RESPONSE-TOO-LARGE
+   (:MAX-RESPONSE-BODY-OCTETS) before they are kept; for a stream, when they
+   are read. NIL (the default for both): no limit. Backends pass the
+   client's limits (CLIENT-RESPONSE-LIMIT)."
+  (when (and max-codings (> (length codings) max-codings))
+    (%response-too-large :max-content-codings max-codings
+                         (format nil "~D codings stacked on the body" (length codings))))
+  (flet ((decode (input)
+           (reduce (lambda (acc coding)
+                     (decode-content-coding coding acc))
+                   (reverse codings)
+                   :initial-value input)))
+    (cond ((null max-octets)
+           (decode (if (streamp input) input (%octet-vector input))))
+          ((streamp input)
+           (make-instance 'capped-input-stream :source (decode input) :limit max-octets))
+          (t
+           (with-open-stream (s (make-instance 'capped-input-stream
+                                               :source (decode (make-octet-input-stream
+                                                                (%octet-vector input)))
+                                               :limit max-octets))
+             (%read-capped s max-octets))))))
 
 (defun encode-content-codings (codings input &rest keys &key &allow-other-keys)
   "Apply CODINGS left-to-right (first coding is outermost on the wire)."

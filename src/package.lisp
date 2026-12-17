@@ -289,7 +289,16 @@
            #:redact-proxy-url
            #:*default-user-agent*
            #:apply-default-user-agent!
-           #:merge-headers))
+           #:merge-headers
+           #:http-response-too-large
+           #:http-response-too-large-limit-name
+           #:http-response-too-large-limit
+           #:http-response-too-large-detail
+           #:*max-response-header-octets*
+           #:*max-interim-responses*
+           #:*max-response-body-octets*
+           #:*max-content-codings*
+           #:client-response-limit))
 
 (defpackage #:http
   (:use #:cl #:http-protocol)

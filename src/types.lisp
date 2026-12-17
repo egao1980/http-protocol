@@ -34,11 +34,34 @@
                  "Preferred HTTP version: :auto (prefer 2) | :http/1.1 | :http/2.
                   Actual negotiated version is on RESPONSE-HTTP-VERSION.")
    (defaults :initarg :defaults :accessor http-client-defaults :initform nil
-             :documentation "Plist of extra backend-specific defaults. A backend
-              reads its own keys (http-backend-async: :STRICT-TLS-EOF) and
-              ignores the rest.")))
+     :documentation "Plist of extra defaults. A backend reads its own keys
+           (http-backend-async: :STRICT-TLS-EOF) and ignores the rest. Every
+           backend reads the response size limits (#96):
+           :MAX-RESPONSE-HEADER-OCTETS, :MAX-INTERIM-RESPONSES,
+           :MAX-RESPONSE-BODY-OCTETS, :MAX-CONTENT-CODINGS (NIL: no limit;
+           missing: the special of the same name; CLIENT-RESPONSE-LIMIT).")))
 
 (defun http-client-p (x) (typep x 'http-client))
+
+(defparameter +response-limit-specials+
+  '((:max-response-header-octets . *max-response-header-octets*)
+    (:max-interim-responses . *max-interim-responses*)
+    (:max-response-body-octets . *max-response-body-octets*)
+    (:max-content-codings . *max-content-codings*))
+  "Each response size limit key (#96) and the special that is its default.")
+
+(defun client-response-limit (client key)
+  "CLIENT's response size limit KEY (:MAX-RESPONSE-HEADER-OCTETS,
+   :MAX-INTERIM-RESPONSES, :MAX-RESPONSE-BODY-OCTETS, :MAX-CONTENT-CODINGS):
+   its value in CLIENT's :DEFAULTS when there (NIL: no limit), else the
+   special of the same name, read now. CLIENT may be NIL. A backend calls it
+   for each request and signals HTTP-RESPONSE-TOO-LARGE past the limit."
+  (let ((special (cdr (assoc key +response-limit-specials+))))
+    (unless special
+      (error 'http-protocol-error
+             :message (format nil "no response size limit ~S (one of ~{~S~^, ~})"
+                              key (mapcar #'car +response-limit-specials+))))
+    (getf (and client (http-client-defaults client)) key (symbol-value special))))
 
 ;;; Upload / download file value — stream + metadata. No filesystem here
 ;;; (urllib3/httpx layer). Path open/save + MIME guess → requests-like lib later.

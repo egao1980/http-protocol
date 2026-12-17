@@ -107,6 +107,28 @@ same name (any case), a NIL value removes the name.
 `:keep-removed t` keeps a removed name as `("name")`, for a library that adds
 its own value when the name is missing.
 
+## Response size limits
+
+Every backend caps what a response may make it hold (0.8.0, #96). Each limit is
+a client `:defaults` key; a missing key reads the special; NIL means no limit.
+
+| Key | Special, default |
+|-----|------------------|
+| `:max-response-header-octets` | `*max-response-header-octets*`, 1 MiB |
+| `:max-interim-responses` | `*max-interim-responses*`, 16 |
+| `:max-response-body-octets` | `*max-response-body-octets*`, 1 GiB; a body read whole, on the wire and decoded |
+| `:max-content-codings` | `*max-content-codings*`, 5 |
+
+Past one: `http-response-too-large` (an `http-protocol-error`; readers
+`-limit-name`, `-limit`, `-detail`). A larger Content-Length is refused before
+the body is read. `:want-stream t` bodies have no body limit.
+
+```lisp
+(make-http-client backend :defaults '(:max-response-body-octets 10000000))
+(http-protocol:client-response-limit client :max-response-body-octets) ; => 10000000
+(http-protocol:decode-content-codings '(:gzip) octets :max-octets 10000000 :max-codings 5)
+```
+
 **Brief:** [cl-stack `docs/capabilities/http-protocol.md`](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/http-protocol.md)
 
 ## Tracking

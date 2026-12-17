@@ -129,6 +129,31 @@
                    (resolve-proxy cfg "https://example.com/")))
       (ok (null (resolve-proxy cfg "http://localhost/"))))))
 
+(deftest environment-proxy-per-scheme
+  "#94: each variable serves its own scheme (curl); lowercase http_proxy only."
+  (flet ((resolve-both ()
+           (let ((cfg (make-http-proxy-config :system nil)))
+             (load-proxy-system cfg)
+             (list (resolve-proxy cfg "http://example.com/")
+                   (resolve-proxy cfg "https://example.com/")))))
+    (with-env (("https_proxy" nil) ("HTTPS_PROXY" nil)
+               ("http_proxy" nil) ("HTTP_PROXY" nil)
+               ("all_proxy" nil) ("ALL_PROXY" nil)
+               ("no_proxy" nil) ("NO_PROXY" nil))
+      (with-env (("https_proxy" "http://tls-only:3128"))
+        (ok (equal '(nil "http://tls-only:3128") (resolve-both))))
+      (with-env (("http_proxy" "http://plain-only:3128"))
+        (ok (equal '("http://plain-only:3128" nil) (resolve-both))))
+      (with-env (("HTTPS_PROXY" "http://upper-tls:3128"))
+        (ok (equal '(nil "http://upper-tls:3128") (resolve-both))))
+      ;; Env names are case-insensitive on Windows.
+      #-(or win32 windows mswindows)
+      (with-env (("HTTP_PROXY" "http://cgi-header:3128"))
+        (ok (equal '(nil nil) (resolve-both))))
+      (with-env (("http_proxy" "http://plain:1")
+                 ("all_proxy" "http://all:2"))
+        (ok (equal '("http://plain:1" "http://all:2") (resolve-both)))))))
+
 (deftest load-proxy-system-platform-default
   "HTTP-PROXY-CONFIG method (#52): no-op without system proxy."
   (let ((cfg (make-http-proxy-config :system nil)))
@@ -259,7 +284,7 @@
                ("no_proxy" nil) ("NO_PROXY" nil))
       (let ((cfg (make-http-proxy-config)))
         (ok (eq :https (proxy-kind (resolve-proxy cfg "https://origin.test/"))))
-        (ok (eq :https (proxy-kind (resolve-proxy cfg "http://origin.test/"))))))))
+        (ok (null (resolve-proxy cfg "http://origin.test/")))))))
 
 (deftest redact-proxy-url-drops-userinfo
   (ok (string= "https://proxy.corp:8443"

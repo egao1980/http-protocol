@@ -91,17 +91,27 @@
         (flet ((expand (year)
                  (format nil "~A, ~A ~A ~4,'0D~A"
                          (subseq weekday 0 3) (subseq tail 2 4)
-                         (subseq tail 5 8) year (subseq tail 11))))
-          (let ((candidate (expand year)))
-            (if (and (= year limit-year)
-                     (datetime-protocol:>
-                      (datetime-protocol:instant-in-zone
-                       (datetime-protocol:parse-http-date candidate) datetime-protocol:+utc+)
-                      (datetime-protocol:moment-in-zone
-                       (datetime-protocol:make-moment limit-date (datetime-protocol:zoned-moment-time utc))
-                       datetime-protocol:+utc+)))
-                (expand (- year 100))
-                candidate)))))))
+                         (subseq tail 5 8) year (subseq tail 11)))
+               (past-limit-p ()
+                 ;; Compare without the weekday: it names the final year,
+                 ;; so it need not match this candidate.
+                 (let ((month (position (subseq tail 5 8)
+                                        '("Jan" "Feb" "Mar" "Apr" "May" "Jun"
+                                          "Jul" "Aug" "Sep" "Oct" "Nov" "Dec")
+                                        :test #'string=)))
+                   (and month
+                        (char<= #\0 (char tail 2) #\9)
+                        (char<= #\0 (char tail 3) #\9)
+                        (datetime-protocol:>
+                         (datetime-protocol:make-moment
+                          (datetime-protocol:make-date
+                           year (1+ month) (parse-integer tail :start 2 :end 4))
+                          (datetime-protocol:parse-iso-time (subseq tail 12 20)))
+                         (datetime-protocol:make-moment
+                          limit-date (datetime-protocol:zoned-moment-time utc)))))))
+          (if (and (= year limit-year) (past-limit-p))
+              (expand (- year 100))
+              (expand year)))))))
 
 (defun %retry-date-seconds (value)
   (let ((now (datetime-protocol:now)))

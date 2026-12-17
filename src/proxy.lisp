@@ -10,18 +10,18 @@
                   (and v (plusp (length v)) v))))
 
 (defun make-environment-proxy-alist (https http all)
-  (unless all
-    (cond
-      ((and https (null http)) (setf http https))
-      ((and http (null https)) (setf https http))))
+  "Scheme alist from the env values. Each variable serves its own scheme
+   only (curl, requests, Go); ALL is the fallback for the rest."
   (remove nil (list (and https (cons "https" https))
                     (and http (cons "http" http))
                     (and all (cons "*" all)))))
 
 (defun environment-proxy-alist ()
+  ;; Lowercase http_proxy only: CGI servers set HTTP_PROXY from the
+  ;; Proxy: request header (httpoxy), so curl ignores it too.
   (make-environment-proxy-alist
    (getenv-nonempty "https_proxy" "HTTPS_PROXY")
-   (getenv-nonempty "http_proxy" "HTTP_PROXY")
+   (getenv-nonempty "http_proxy")
    (getenv-nonempty "all_proxy" "ALL_PROXY")))
 
 (defun environment-no-proxy ()

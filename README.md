@@ -27,6 +27,31 @@ Facade package: `http` (`http:get`, `http:request`, …). Protocol package: `htt
                                                    :filename "x.bin")))))
 ```
 
+## Registering a body codec
+
+Use `http-protocol:register-data-codec` at application or library startup.
+For example, to handle a binary representation and its alias, supply an
+encoder that returns a string or octets and a decoder that accepts octets.
+
+```lisp
+(http-protocol:register-data-codec
+ :example :encoder #'encode-example :decoder #'decode-example
+ :media-types '("application/x-example" "application/x-example-v1"))
+(http-protocol:unregister-data-codec :example)
+```
+
+Registration returns the format keyword. Supply at least one function.
+Registering the same format again replaces its functions and aliases.
+Invalid arguments signal `type-error` and leave the previous codec intact.
+Removal returns true when it removed a registration, otherwise nil.
+
+Known formats such as `:cbor` can use the existing media type mappings.
+For custom types, the first name supplies the default outgoing Content-Type.
+An explicit Content-Type takes precedence. Automatic inference matches names
+case insensitively without parameters, only in a registered direction.
+Use `http:with-data-codec` for a temporary override. Its format expression
+is evaluated once and leaving the scope restores the registered codec.
+
 ## Retry delays
 
 `http-protocol:retry-delay-seconds` honors a complete `Retry-After` field

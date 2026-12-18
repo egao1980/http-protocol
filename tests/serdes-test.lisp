@@ -79,6 +79,58 @@
       (ok (string= "HELLO" (string-upcase
                             (decode-http-data wire :json "application/json")))))))
 
+(deftest data-codec-evaluates-type-once
+  (let ((calls 0))
+    (with-data-codec ((progn (incf calls) :example)
+                      :encoder #'identity :decoder #'identity)
+      (ok (= calls 1)))))
+
+(deftest registered-data-codec-known-type
+  (unwind-protect
+       (progn
+         (http-protocol:register-data-codec :cbor :encoder #'identity :decoder #'identity)
+         (ok (eq :cbor (infer-decode-data-type "application/cbor")))
+         (ok (eq :cbor (infer-encode-data-type nil "application/cbor")))
+         (ok (signals (http-protocol:register-data-codec :cbor :decoder 42) 'type-error))
+         (ok (eq :cbor (infer-decode-data-type "application/cbor"))))
+    (http-protocol:unregister-data-codec :cbor))
+  (ok (eq :octets (infer-decode-data-type "application/cbor"))))
+
+(deftest registered-data-codec-roundtrip
+  (let ((media "application/x-stack-test")
+        (alias "Application/X-Stack-Alias; version=1")
+        (bytes (make-array 2 :element-type '(unsigned-byte 8) :initial-contents '(10 20))))
+    (unwind-protect
+         (progn
+           (ok (eq :stack-test
+                   (http-protocol:register-data-codec
+                    :stack-test :encoder #'identity :decoder #'reverse
+                    :media-types (list media "application/x-stack-alias"))))
+           (ok (eq :stack-test (infer-encode-data-type bytes alias)))
+           (ok (eq :stack-test (infer-decode-data-type media)))
+           (multiple-value-bind (wire content-type length)
+               (encode-http-data bytes :stack-test nil)
+             (ok (equalp bytes wire))
+             (ok (equal media content-type))
+             (ok (= 2 length))
+             (ok (equalp #(20 10) (decode-http-data wire :auto alias))))
+           (with-data-codec (:stack-test :encoder #'reverse :decoder #'identity)
+             (ok (equalp #(20 10) (encode-http-data bytes :auto media)))
+             (ok (equalp bytes (decode-http-data bytes :auto media))))
+           (ok (equalp #(20 10) (decode-http-data bytes :auto media)))
+           (http-protocol:register-data-codec :stack-test :decoder #'identity
+                                              :media-types (list media))
+           (ok (eq :octets (infer-decode-data-type alias)))
+           (ok (eq :stack-test (infer-decode-data-type media)))
+           (ok (eq :octets (infer-encode-data-type bytes media)))
+           (ok (equalp bytes (decode-http-data bytes :auto media)))
+           (ok (signals (encode-http-data bytes :stack-test nil)
+                        'http-protocol:unsupported-operation))
+           (ok (http-protocol:unregister-data-codec :stack-test))
+           (ok (not (http-protocol:unregister-data-codec :stack-test)))
+           (ok (eq :octets (infer-decode-data-type media))))
+      (http-protocol:unregister-data-codec :stack-test))))
+
 (deftest with-data-deserializer-custom-type
   (with-data-deserializer (:csv (lambda (o)
                                   (babel:octets-to-string o)))

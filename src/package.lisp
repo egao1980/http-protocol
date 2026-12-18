@@ -82,6 +82,8 @@
            #:with-data-serializer
            #:with-data-deserializer
            #:with-data-codec
+           #:register-data-codec
+           #:unregister-data-codec
            #:make-multipart-body
            #:make-multipart-form-stream
            #:build-multipart-parts

@@ -1,5 +1,5 @@
 (defsystem "http-protocol"
-  :version "0.8.0"
+  :version "0.9.0"
   :description "CLOS HTTP client protocol for cl-stack (generics + Content-Encoding + facade)"
   :author "Nikolai Matiushev"
   :license "MIT"

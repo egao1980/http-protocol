@@ -5,7 +5,7 @@
 ;;; ON-DATA wakes the event loop (other thread → loop thread).
 
 (defclass http-body-pipe
-    (trivial-gray-streams:fundamental-binary-input-stream
+    (binary-body-stream
      trivial-gray-streams:fundamental-binary-output-stream)
   ((lock :initform (stack-concurrency:make-lock :name "http-body-pipe") :reader body-pipe-lock)
    (cv :initform (stack-concurrency:make-condition-variable :name "http-body-pipe")
@@ -88,14 +88,8 @@
                        (setf (body-pipe-chunk-pos s) cpos*))))))
     pos))
 
-(defmethod stream-element-type ((s http-body-pipe))
-  '(unsigned-byte 8))
-
 (defmethod trivial-gray-streams:stream-listen ((s http-body-pipe))
   (http-body-pipe-listen s))
-
-(defmethod trivial-gray-streams:stream-clear-input ((s http-body-pipe))
-  nil)
 
 (defmethod trivial-gray-streams:stream-write-byte ((s http-body-pipe) byte)
   (write-body-pipe s (make-array 1 :element-type '(unsigned-byte 8)

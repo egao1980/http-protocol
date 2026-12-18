@@ -4,13 +4,10 @@
   (map '(simple-array (unsigned-byte 8) (*)) #'char-code s))
 
 (deftest coerce-to-octets-utf8
-  (ok (equalp (babel:string-to-octets "hi" :encoding :utf-8)
-              (coerce-to-octets "hi")))
-  (let ((em (string (code-char 8212))))
-    (ok (equalp (babel:string-to-octets em :encoding :utf-8)
-                (coerce-to-octets em)))
-    (ok (signals (map '(simple-array (unsigned-byte 8) (*)) #'char-code em)
-                 'type-error))))
+  (ok (equalp #(104 105) (coerce-to-octets "hi")))
+  (let ((bytes (coerce-to-octets (string (code-char #x2014)))))
+    (ok (typep bytes '(vector (unsigned-byte 8))))
+    (ok (equalp #(#xe2 #x80 #x94) bytes) "An em dash takes three UTF-8 octets")))
 
 (deftest normalize-and-parse
   (ok (eq (normalize-content-coding "gzip") :gzip))

@@ -5,7 +5,7 @@
 ;;; preload_content=False / release_conn semantics).
 
 (defclass pooled-body-stream
-    (trivial-gray-streams:fundamental-binary-input-stream)
+    (binary-body-stream)
   ((source :initarg :source :accessor pooled-stream-source
            :documentation "Underlying binary input stream (wire or CE wrap).")
    (pool :initarg :pool :accessor pooled-stream-pool :initform nil)
@@ -18,16 +18,10 @@
                      :initform nil
                      :documentation "When T, never return to pool (Connection: close).")))
 
-(defmethod stream-element-type ((s pooled-body-stream))
-  '(unsigned-byte 8))
-
 (defmethod trivial-gray-streams:stream-listen ((s pooled-body-stream))
   "Asks the source; false once the body ended and the connection went back."
   (let ((src (pooled-stream-source s)))
     (and src (open-stream-p s) (listen src))))
-
-(defmethod trivial-gray-streams:stream-clear-input ((s pooled-body-stream))
-  nil)
 
 (defun make-pooled-body-stream (source &key pool pool-key connection on-evict
                                          discard-on-close)

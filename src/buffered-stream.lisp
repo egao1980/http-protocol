@@ -7,7 +7,7 @@
   "Default buffer size (octets) for HTTP body Gray streams.")
 
 (defclass buffered-binary-input-stream
-    (trivial-gray-streams:fundamental-binary-input-stream)
+    (binary-body-stream)
   ((source :initarg :source :reader buffered-stream-source
            :documentation "Underlying binary input stream.")
    (buffer :initarg :buffer :reader buffered-stream-buffer)
@@ -17,14 +17,6 @@
    (close-source-p :initarg :close-source-p :initform t
                    :reader buffered-stream-close-source-p)))
 
-;; CL:STREAM-ELEMENT-TYPE has no default for binary Gray streams on SBCL:
-;; without this, a consumer asking "characters or octets?" (llm-protocol-openai
-;; reading an error body) gets NO-APPLICABLE-METHOD.
-(defmethod stream-element-type ((s buffered-binary-input-stream))
-  '(unsigned-byte 8))
-
-;; Same gap for CL:LISTEN and CL:CLEAR-INPUT: SBCL's STREAM-LISTEN and
-;; STREAM-CLEAR-INPUT defaults are on character streams only.
 (defmethod trivial-gray-streams:stream-listen ((s buffered-binary-input-stream))
   "True when an octet can be read without blocking: one is buffered, or the
    source has one. False at EOF and once closed, as CL:LISTEN specifies."
@@ -32,11 +24,6 @@
        (or (< (buffered-stream-start s) (buffered-stream-end s))
            (and (not (buffered-stream-eof-p s))
                 (listen (buffered-stream-source s))))))
-
-(defmethod trivial-gray-streams:stream-clear-input ((s buffered-binary-input-stream))
-  "No-op, like SBCL's default for character streams: a body is not
-   interactive, and dropping buffered octets would only lose body data."
-  nil)
 
 (defun make-buffered-binary-input-stream
     (source &key (buffer-size *http-stream-buffer-size*) (close-source-p t))

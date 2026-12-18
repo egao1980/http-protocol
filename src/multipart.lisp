@@ -203,7 +203,7 @@
 ;;; Streaming multipart reader — phases: :header :body :crlf :next :end :done
 
 (defclass multipart-form-stream
-    (trivial-gray-streams:fundamental-binary-input-stream)
+    (binary-body-stream)
   ((parts :initarg :parts :reader multipart-parts)
    (boundary :initarg :boundary :reader multipart-boundary)
    (index :initform 0 :accessor multipart-index)
@@ -213,17 +213,11 @@
    (body-stream :initform nil :accessor multipart-body-stream)
    (close-body-p :initform nil :accessor multipart-close-body-p)))
 
-(defmethod stream-element-type ((s multipart-form-stream))
-  '(unsigned-byte 8))
-
 (defmethod trivial-gray-streams:stream-listen ((s multipart-form-stream))
   "True until the closing boundary was read: the next octet is a boundary or
    header octet, or comes from a part's content."
   (and (open-stream-p s)
        (not (eq (multipart-phase s) :done))))
-
-(defmethod trivial-gray-streams:stream-clear-input ((s multipart-form-stream))
-  nil)
 
 (defun make-multipart-form-stream (parts &key boundary)
   "Binary input stream yielding multipart/form-data for PARTS (plist list).

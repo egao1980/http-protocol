@@ -1,21 +1,31 @@
 (in-package #:http-protocol)
 
+(defclass binary-body-stream (trivial-gray-streams:fundamental-binary-input-stream)
+  (;; CCL's default Gray stream stays open after CLOSE.
+   #+ccl (open-p :initform t :reader open-stream-p)))
+
+#+ccl
+(defmethod close :after ((stream binary-body-stream) &key abort)
+  (declare (ignore abort))
+  (setf (slot-value stream 'open-p) nil))
+
+(defmethod stream-element-type ((stream binary-body-stream))
+  '(unsigned-byte 8))
+
+(defmethod trivial-gray-streams:stream-clear-input ((stream binary-body-stream))
+  ;; Discarding buffered octets would lose part of the body.
+  nil)
+
 ;;; Tiny binary vector → input stream (encode stream fallbacks, tests).
 
-(defclass octet-input-stream (trivial-gray-streams:fundamental-binary-input-stream)
+(defclass octet-input-stream (binary-body-stream)
   ((data :initarg :data :reader octet-input-stream-data)
    (pos :initform 0 :accessor octet-input-stream-pos)))
-
-(defmethod stream-element-type ((s octet-input-stream))
-  '(unsigned-byte 8))
 
 (defmethod trivial-gray-streams:stream-listen ((s octet-input-stream))
   "In memory: an octet is available until EOF."
   (and (open-stream-p s)
        (< (octet-input-stream-pos s) (length (octet-input-stream-data s)))))
-
-(defmethod trivial-gray-streams:stream-clear-input ((s octet-input-stream))
-  nil)
 
 (defun make-octet-input-stream (octets)
   "Binary input stream over OCTETS (copied to a simple-array)."

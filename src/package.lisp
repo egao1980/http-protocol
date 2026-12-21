@@ -6,6 +6,7 @@
   ;; own STREAM-READ-AVAILABLE) redefines the package without a conflict.
   (:shadowing-import-from #:compression-protocol #:stream-read-available)
   (:export #:http-error
+           #:http-error-message
            ;; secret header values (redacted when printed)
            #:secret
            #:secret-p

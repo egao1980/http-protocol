@@ -52,6 +52,16 @@ case insensitively without parameters, only in a registered direction.
 Use `http:with-data-codec` for a temporary override. Its format expression
 is evaluated once and leaving the scope restores the registered codec.
 
+## Content-Encoding backends
+
+The Content-Encoding probe only sees backends already loaded in the image
+(0.10.0, #86). `content-coding-supported-p` never runs ASDF at request time;
+load `http-encoding-chipz`, `http-encoding-brotli`, `http-encoding-zstd` or
+`http-encoding-snappy` yourself or declare it as a dependency, and
+`available-content-codings` / `default-accept-encoding` offer the loaded ones.
+Backends loading an optional system lazily keep
+`http-protocol:try-load-http-system`.
+
 ## Retry delays
 
 `http-protocol:retry-delay-seconds` honors a complete `Retry-After` field

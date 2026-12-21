@@ -42,6 +42,17 @@
       (ok (equal "1" (cdr (assoc "a" data :test #'string=))))
       (ok (equal "x y" (cdr (assoc "b" data :test #'string=)))))))
 
+(deftest response-data-keeps-positional-type-and-keywords
+  (let ((res (make-instance 'http-response
+                            :status 200
+                            :headers (make-hash-table :test #'equal)
+                            :body (coerce-to-octets "a=1"))))
+    (ok (equalp (coerce-to-octets "a=1") (response-data res :octets)))
+    (let ((data (response-data res :auto
+                               :content-type "application/x-www-form-urlencoded"
+                               :headers (make-hash-table :test #'equal))))
+      (ok (equal "1" (cdr (assoc "a" data :test #'string=)))))))
+
 (deftest with-data-deserializer-json
   (let* ((ht (make-hash-table :test #'equal))
          (_ (setf (gethash "content-type" ht) "application/json"))

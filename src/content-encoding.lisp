@@ -9,8 +9,10 @@
 ;;;   http-encoding-zstd    — :zstd   (soft; needs cl-stack-zstd natives)
 ;;;   http-encoding-snappy  — :snappy (soft; needs cl-stack-snappy natives; raw)
 ;;;
-;;; No plugin registry: load the ASDF system; methods appear. Soft-load
-;;; probes *content-coding-systems* for Accept-Encoding.
+;;; No plugin registry: load the ASDF system; methods appear. The probe
+;;; checks *content-coding-systems* only for loaded backends (it never
+;;; loads ASDF at request time). TRY-LOAD-HTTP-SYSTEM remains for backends'
+;;; explicit optional systems.
 
 (defparameter *content-coding-systems*
   '((:gzip . "http-encoding-chipz")
@@ -23,7 +25,7 @@
 (defvar *warned-missing-overlays* nil)
 (defvar *coding-availability* (make-hash-table :test #'eq)
   "Probe results: coding → T, or :UNAVAILABLE. A miss is cached too, so an
-absent backend is not looked up (and LOAD-SYSTEM'd) on every request.")
+absent or unloaded backend is not probed on every request.")
 
 (defvar *coding-probe-guard* (stack-concurrency:make-recursive-lock :name "http content-coding probe")
   "Guards *CODING-AVAILABILITY* and the probe: ASDF (FIND-SYSTEM, LOAD-SYSTEM)
@@ -95,7 +97,8 @@ time so an older ASDF reads as idle."
 (defun try-load-http-system (name)
   "Load optional HTTP system NAME under the same lock as content-coding probes.
 Return T if loaded, NIL if missing, broken, or a nested ASDF operation
-would be needed. Call only with trusted system names."
+would be needed. Call only with trusted system names. Content-coding probes
+never call this; they only round-trip already loaded backends."
   (stack-concurrency:with-lock (*coding-probe-guard*)
     (handler-case
         (let ((sys (asdf:find-system name nil)))
@@ -109,11 +112,13 @@ would be needed. Call only with trusted system names."
 ;; debugging session) can redefine it. ECL calls same-file functions directly.
 (declaim (notinline %probe-coding))
 (defun %probe-coding (coding)
-  "True if backend for CODING is loadable and round-trips 4 bytes."
+  "True if backend for CODING is loaded and round-trips 4 bytes.
+Never loads ASDF systems at request time: load the http-encoding-* backend
+(or declare it as a dependency) to advertise CODING."
   (let* ((c (normalize-content-coding coding))
          (sys (cdr (assoc c *content-coding-systems*))))
     (and sys
-         (try-load-http-system sys)
+         (%backend-loaded-p c)
          (handler-case
              (let* ((raw (make-array 4 :element-type '(unsigned-byte 8)
                                        :initial-contents '(1 2 3 4)))

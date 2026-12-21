@@ -113,3 +113,25 @@ ASDF 3.3+ (ECL bundles an older ASDF), so it is looked up at run time."
               (ok (http-protocol::%nested-asdf-operate-p) "inside test-op")))
            (ok (not (http-protocol::%nested-asdf-operate-p)) "after the visit"))
          :override t))))
+
+(deftest content-coding-probe-does-not-touch-asdf
+  "Issue #86: probing a coding never searches or loads ASDF systems at request
+time; a backend is advertised only once its system is loaded."
+  (let ((asdf-calls 0)
+        (orig-find (symbol-function 'asdf:find-system))
+        (orig-load (symbol-function 'asdf:load-system)))
+    (unwind-protect
+         (progn
+           (setf (symbol-function 'asdf:find-system)
+                 (lambda (&rest args)
+                   (incf asdf-calls)
+                   (apply orig-find args)))
+           (setf (symbol-function 'asdf:load-system)
+                 (lambda (&rest args)
+                   (incf asdf-calls)
+                   (apply orig-load args)))
+           (content-coding-supported-p :zstd)
+           (ok (zerop asdf-calls)
+               (format nil "ASDF called ~D time(s) by a coding probe" asdf-calls)))
+      (setf (symbol-function 'asdf:find-system) orig-find)
+      (setf (symbol-function 'asdf:load-system) orig-load))))

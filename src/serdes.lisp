@@ -301,11 +301,13 @@ For shared names, the newest codec supporting the requested direction wins."
 (defun request-header-content-type (request)
   (cdr (assoc "content-type" (http-request-headers request) :test #'string-equal)))
 
-(defun response-data (response &optional (type :auto) &key content-type headers)
+(defun response-data (response &optional (type :auto) &rest keys)
   "Deserialize RESPONSE body via DECODE-HTTP-DATA.
-   TYPE defaults to :auto (from Content-Type)."
+   TYPE defaults to :auto (from Content-Type). KEYS are keyword arguments
+   :CONTENT-TYPE and :HEADERS."
   (check-type response http-response)
-  (decode-http-data (response-body response)
-                    type
-                    (or content-type (response-header response "content-type"))
-                    :headers (or headers (response-headers response))))
+  (destructuring-bind (&key content-type headers) keys
+    (decode-http-data (response-body response)
+                      type
+                      (or content-type (response-header response "content-type"))
+                      :headers (or headers (response-headers response)))))

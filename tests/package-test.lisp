@@ -27,3 +27,11 @@
       (find-symbol "STREAM-READ-AVAILABLE" '#:http-protocol)
     (ok (eq symbol 'compression-protocol:stream-read-available))
     (ok (eq status :external))))
+
+(deftest http-error-message-is-exported
+  (multiple-value-bind (symbol status)
+      (find-symbol "HTTP-ERROR-MESSAGE" '#:http-protocol)
+    (ok (eq :external status))
+    (ok (eq symbol 'http-protocol:http-error-message)))
+  (let ((condition (make-condition 'http-protocol:http-error :message "boom")))
+    (ok (equal "boom" (http-protocol:http-error-message condition)))))

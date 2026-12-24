@@ -39,7 +39,8 @@
   :in-order-to ((test-op (test-op "http-protocol/tests"))))
 
 (defsystem "http-protocol/tests"
-  :depends-on ("http-protocol" "rove"
+  :depends-on ("http-protocol" (:version "rove" "0.15.1")
+               (:version "rove-fixtures" "0.1.2")
                ;; live-decode-test: a real gzip decoder and the paced source
                "http-encoding-chipz" "compression-protocol/testing"
                "babel")
@@ -71,7 +72,7 @@
 
 (defsystem "http-protocol/conformance"
   :description "Content-Encoding backend conformance suite (Rove)"
-  :depends-on ("http-protocol" "rove")
+  :depends-on ("http-protocol" (:version "rove" "0.15.1"))
   :pathname "tests/conformance"
   :serial t
   :components ((:file "package")

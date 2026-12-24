@@ -62,8 +62,9 @@
      ("attachment; filename*=windows-31j''%93%FA%96%7B%8C%EA%82%CC%8E%91%97%BF.txt" "日本語の資料.txt")
      ("attachment; filename*=EUC-JP''%C6%FC%CB%DC%B8%EC%A4%CE%BB%F1%CE%C1.txt" "日本語の資料.txt")
      ("attachment; filename=\"x.txt\"; filename*=eucjp''%C6%FC%CB%DC%B8%EC%A4%CE%BB%F1%CE%C1.txt" "日本語の資料.txt"))
-  ;; RFC 8187 lets a recipient decode any charset it knows; mail clients
-  ;; send these two (cp932 / euc-jp through encoding-protocol).
+  ;; RFC 8187 lets a recipient decode any charset it knows; clients send
+  ;; CP932 labelled Shift_JIS (① is CP932 only), which mime-protocol's
+  ;; charset-superset (0.6.0) reads as CP932, and EUC-JP.
   (ok (string= expected (content-disposition-filename header))))
 
 (deftest cd-unknown-charset-falls-back

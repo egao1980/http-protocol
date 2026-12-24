@@ -1,12 +1,12 @@
 (defsystem "http-protocol"
-  :version "0.10.0"
+  :version "0.10.1"
   :description "CLOS HTTP client protocol for cl-stack (generics + Content-Encoding + facade)"
   :author "Nikolai Matiushev"
   :license "MIT"
   :depends-on ("trivial-gray-streams" "blackbird" "cl-cookie" "quri"
                "datetime-protocol"
                "encoding-protocol" (:version "compression-protocol" "0.6.0")
-               (:version "mime-protocol" "0.4.1")
+               (:version "mime-protocol" "0.6.0")
                (:version "secrets-protocol" "0.1.3")
                (:version "process-protocol" "0.5.0") (:version "process-backend-uiop" "0.3.5")
                (:version "concurrency-protocol" "0.1.0"))

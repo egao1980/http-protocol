@@ -1,5 +1,5 @@
 (defsystem "http-protocol"
-  :version "0.11.0"
+  :version "0.12.0"
   :description "CLOS HTTP client protocol for cl-stack (generics + Content-Encoding + facade)"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -18,6 +18,7 @@
                (:file "octet-stream")
                (:file "body-pipe")
                (:file "buffered-stream")
+               (:file "wire")
                (:file "content-encoding")
                (:file "content-disposition")
                (:file "types")

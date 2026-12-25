@@ -305,7 +305,8 @@
            #:parse-cache-control
            #:response-freshness
            #:close-http-client
-           #:backend-close-client))
+           #:backend-close-client
+           #:apply-url-userinfo!))
 
 (defpackage #:http
   (:use #:cl #:http-protocol)

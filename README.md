@@ -215,6 +215,81 @@ ignored (shared caches only).
 (http-protocol:response-freshness response) ; Cache-Control: max-age=60, Age: 10 => 50
 ```
 
+## HTTP/1.1 wire codec, server side (0.12.0, #108)
+
+What a server backend on the stack's own sockets needs to read requests and
+write responses (http-server-protocol#49). Octets in and out: every stream here
+is a binary `(unsigned-byte 8)` stream. Field octets are ISO-8859-1, one octet
+per character.
+
+- **`read-request-head (stream &key (max-head-octets *max-request-head-octets*))`**
+  → `(values method target version headers)`, or a single NIL when STREAM is at
+  EOF before any octet (a keep-alive peer went away).
+  - METHOD and TARGET: strings as sent (method case kept). VERSION: `:http/1.0`
+    or `:http/1.1`; `HTTP/1.N` with N ≥ 2 reads as `:http/1.1`.
+  - HEADERS: a list of `(name . value)`, NAME lower-cased, VALUE with leading
+    and trailing SP / HTAB removed, repeats and order kept.
+  - Reads exactly the head: the stream is left at the first body octet.
+  - Empty lines before the request line are skipped. Lines end in CRLF; a bare
+    CR or LF is refused.
+  - `*max-request-head-octets*` (default 65536) counts every octet of the head,
+    CRLFs and skipped empty lines included; exactly at the limit is fine.
+- **Refused heads** signal a subclass of `http-request-error` (itself an
+  `http-protocol-error`). `request-error-status` is the status a server answers
+  with (initarg `:status`):
+
+  | Condition | Status | When |
+  |-----------|--------|------|
+  | `bad-request-line` | 400 | not `method SP target SP HTTP/D.D` with single spaces; method not a token; target empty or with an octet outside 0x21–0x7E; malformed version |
+  | `bad-request-line` | 505 | `HTTP/M.N` with M ≠ 1 |
+  | `bad-header-field` | 400 | no colon, empty or non-token name, space before the colon, obs-fold line, a control octet other than HTAB in a value (NUL, CR, DEL, ...); HTTP/1.1 with no Host or more than one |
+  | `incomplete-request-head` | 400 | EOF after the first octet and before the empty line |
+  | `request-head-too-large` | 431 | over the limit; stops reading at the limit |
+  | `bad-body-framing` | 400 / 501 | see `request-body-framing` |
+  | `bad-request-body` | 400 | bad chunked syntax, EOF inside a body |
+
+  Reports name the field, never its value (it may be a secret).
+- **`request-body-framing (headers)`** → `(values kind length)`, RFC 9112 §6.3
+  for requests. HEADERS as `read-request-head` gives them (names compared
+  case-insensitively).
+  - `:none nil`: no Content-Length, no Transfer-Encoding (no body).
+  - `:length n`: Content-Length, digits only; repeated lines or a list of the
+    same number are one length.
+  - `:chunked nil`: Transfer-Encoding is exactly `chunked` (case ignored).
+  - `bad-body-framing` 400: both headers; differing or non-digit lengths
+    (`+5`, `-1`, empty); chunked not last, chunked twice, an empty coding, or
+    Transfer-Encoding without chunked. 501: another coding before a final
+    chunked.
+- **`make-chunked-input-stream (stream)`**: the decoded body. Sizes in hex
+  (either case), chunk extensions ignored, trailers read and dropped. EOF after
+  the last chunk's final CRLF, and STREAM is left right there (the next request
+  head can be read). `close` does not close STREAM. Bad syntax or EOF:
+  `bad-request-body`.
+- **`make-content-length-input-stream (stream length)`**: exactly LENGTH
+  octets, then EOF; STREAM left after them, not closed by `close`. EOF before
+  LENGTH: `bad-request-body`.
+- **`make-chunked-output-stream (stream &key trailers (buffer-size *http-stream-buffer-size*))`**:
+  - octets are buffered; a chunk goes out when the buffer is full and on
+    `finish-output` / `force-output` (which then flush STREAM) and `close`;
+  - nothing buffered → nothing written (an empty chunk would end the body);
+  - sizes in lower-case hex;
+  - `close` writes `0 CRLF`, the trailers, `CRLF`, finishes STREAM and does
+    not close it; `close :abort t` drops the buffer and writes nothing more;
+  - `chunked-output-stream-trailers` (setf-able) holds the trailers until
+    `close`. Trailers and response fields: `(name . value)`, a keyword name
+    goes out lower-cased, a string name as given, a value is `princ`ed.
+- **`write-response-head (stream status headers &key (version :http/1.1) reason)`**
+  writes `HTTP/1.1 SP status SP reason CRLF`, each field `name: value CRLF`, and
+  `CRLF`. No flush. REASON defaults to the RFC 9110 §15 phrase, else empty (the
+  SP stays). STATUS not an integer in 100–999 is a `type-error`. A non-token or empty name, or
+  a value with a control octet other than HTAB or a character above 255, is an
+  `http-protocol-error` before any octet is written.
+- **Not in this slice:** moving http-backend-async's response parsing to these
+  functions (follow-up there). The name and value checks are the ones
+  `http-token-p` / `valid-header-value-p` export (#95).
+
+Tests: `tests/wire-test.lisp`.
+
 **Brief:** [cl-stack `docs/capabilities/http-protocol.md`](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/http-protocol.md)
 
 ## Tracking

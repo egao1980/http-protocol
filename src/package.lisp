@@ -312,7 +312,23 @@
            #:valid-header-value-p
            #:http2-prior-knowledge-p
            #:http-request-token
-           #:backend-supports-cancel-token-p))
+           #:backend-supports-cancel-token-p
+           #:read-request-head
+           #:*max-request-head-octets*
+           #:request-body-framing
+           #:make-chunked-input-stream
+           #:make-content-length-input-stream
+           #:make-chunked-output-stream
+           #:chunked-output-stream-trailers
+           #:write-response-head
+           #:http-request-error
+           #:request-error-status
+           #:bad-request-line
+           #:bad-header-field
+           #:incomplete-request-head
+           #:request-head-too-large
+           #:bad-body-framing
+           #:bad-request-body))
 
 (defpackage #:http
   (:use #:cl #:http-protocol)

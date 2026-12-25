@@ -1,5 +1,5 @@
 (defsystem "http-protocol"
-  :version "0.10.2"
+  :version "0.11.0"
   :description "CLOS HTTP client protocol for cl-stack (generics + Content-Encoding + facade)"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -70,7 +70,8 @@
                (:file "response-limits-test")
                (:file "cache-control-test")
                (:file "close-client-test")
-               (:file "request-head-test"))
+               (:file "request-head-test")
+               (:file "cancel-token-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))

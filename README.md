@@ -181,6 +181,20 @@ report names the header, never its value.
 ;; HTTP/2: :pseudo-headers-p t lets ":authority" etc. through the name check
 ```
 
+## Cancel tokens
+
+`(make-http-request … :token token)` (and `http:get-async url :token token`)
+carries an event-protocol cancel token to the backend: canceling it aborts the
+request and fails it with the token's reason. Only a backend with
+`backend-supports-cancel-token-p` takes one; any other refuses the request
+with `unsupported-operation`, so a token is never ignored.
+
+## h2c
+
+`:http-version :http/2` on an `http://` URL means HTTP/2 over cleartext with
+prior knowledge (RFC 9113 §3.3), no Upgrade; `:auto` there stays HTTP/1.1.
+Backends ask `(http2-prior-knowledge-p version scheme)`.
+
 ## Closing a client
 
 `(close-http-client client)` closes a client of any backend; the backend

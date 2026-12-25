@@ -310,7 +310,9 @@
            #:check-request-head
            #:http-token-p
            #:valid-header-value-p
-           #:http2-prior-knowledge-p))
+           #:http2-prior-knowledge-p
+           #:http-request-token
+           #:backend-supports-cancel-token-p))
 
 (defpackage #:http
   (:use #:cl #:http-protocol)

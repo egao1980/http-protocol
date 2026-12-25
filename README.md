@@ -59,6 +59,8 @@ The Content-Encoding probe only sees backends already loaded in the image
 load `http-encoding-chipz`, `http-encoding-brotli`, `http-encoding-zstd` or
 `http-encoding-snappy` yourself or declare it as a dependency, and
 `available-content-codings` / `default-accept-encoding` offer the loaded ones.
+A coding whose backend is not loaded is left out without a warning (0.10.2,
+#109); `(available-content-codings :warn t)` warns once per coding.
 Backends loading an optional system lazily keep
 `http-protocol:try-load-http-system`.
 

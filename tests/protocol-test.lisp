@@ -53,6 +53,17 @@
            (ok (= 1 probes)))
       (setf (fdefinition 'http-protocol::%probe-coding) orig))))
 
+(deftest default-accept-encoding-is-silent-about-missing-codings
+  "#109: a coding whose backend is not loaded is left out of Accept-Encoding
+   without a warning."
+  (let ((http-protocol::*warned-missing-overlays* '())
+        (warnings '()))
+    (handler-bind ((warning (lambda (w) (push w warnings) (muffle-warning w))))
+      (default-accept-encoding :as :list)
+      (default-accept-encoding :as :string)
+      (available-content-codings))
+    (ok (null warnings) (format nil "~{~A~^; ~}" warnings))))
+
 (deftest coding-probe-is-serialised-across-threads
   "Worker threads making their first request at once used to probe (ASDF
 find-system / load-system) concurrently; ASDF is not thread-safe."

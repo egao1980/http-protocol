@@ -148,10 +148,14 @@
   (apply #'request-async method url :want-stream t keys))
 
 (defmacro with-client ((var &rest client-keys) &body body)
-  "Bind VAR (and *HTTP-CLIENT*) to a fresh client for *HTTP-BACKEND*."
-  `(let* ((,var (make-http-client
-                 (or http-protocol:*http-backend*
-                     (error 'http-error :message "*http-backend* is not bound"))
-                 ,@client-keys))
-          (http-protocol:*http-client* ,var))
-     ,@body))
+  "Bind VAR (and *HTTP-CLIENT*) to a fresh client for *HTTP-BACKEND*, and
+close it (CLOSE-HTTP-CLIENT) when BODY exits, normally or not."
+  (let ((client (gensym "CLIENT")))
+    `(let* ((,client (make-http-client
+                      (or http-protocol:*http-backend*
+                          (error 'http-error :message "*http-backend* is not bound"))
+                      ,@client-keys))
+            (,var ,client)
+            (http-protocol:*http-client* ,client))
+       (unwind-protect (progn ,@body)
+         (http-protocol:close-http-client ,client)))))

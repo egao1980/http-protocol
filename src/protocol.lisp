@@ -172,6 +172,22 @@
            :message (format nil "backend ~A does not implement CANCEL-REQUEST"
                             (backend-name backend)))))
 
+(defgeneric backend-close-client (backend client)
+  (:documentation "Release what BACKEND holds for CLIENT: an own I/O thread,
+its pooled connections. Called by CLOSE-HTTP-CLIENT; may run more than
+once for the same client. Default: nothing to release.")
+  (:method ((backend http-backend) client)
+    (declare (ignore client))
+    nil))
+
+(defgeneric close-http-client (client)
+  (:documentation "Close CLIENT whatever its backend (httpx Client.close(),
+Java HttpClient.close()): the backend releases what it holds for it
+(BACKEND-CLOSE-CLIENT). Safe to call twice. Returns CLIENT.")
+  (:method ((client http-client))
+    (backend-close-client (http-client-backend client) client)
+    client))
+
 (defun raise-for-status (response)
   "Signal http-client-error / http-server-error when status is 4xx/5xx."
   (check-type response http-response)

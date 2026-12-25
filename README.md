@@ -166,6 +166,12 @@ the body is read. `:want-stream t` bodies have no body limit.
 (http-protocol:decode-content-codings '(:gzip) octets :max-octets 10000000 :max-codings 5)
 ```
 
+## Closing a client
+
+`(close-http-client client)` closes a client of any backend; the backend
+releases what it holds (method on `backend-close-client`, default: nothing).
+`http:with-client` closes the client it made when its body exits.
+
 ## Cache-Control and freshness
 
 `parse-cache-control` splits a Cache-Control value (RFC 9111 §5.2);

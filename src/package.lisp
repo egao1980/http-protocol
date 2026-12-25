@@ -303,7 +303,9 @@
            #:*max-content-codings*
            #:client-response-limit
            #:parse-cache-control
-           #:response-freshness))
+           #:response-freshness
+           #:close-http-client
+           #:backend-close-client))
 
 (defpackage #:http
   (:use #:cl #:http-protocol)

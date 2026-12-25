@@ -306,7 +306,10 @@
            #:response-freshness
            #:close-http-client
            #:backend-close-client
-           #:apply-url-userinfo!))
+           #:apply-url-userinfo!
+           #:check-request-head
+           #:http-token-p
+           #:valid-header-value-p))
 
 (defpackage #:http
   (:use #:cl #:http-protocol)

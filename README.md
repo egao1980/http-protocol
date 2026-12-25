@@ -166,6 +166,21 @@ the body is read. `:want-stream t` bodies have no body limit.
 (http-protocol:decode-content-codings '(:gzip) octets :max-octets 10000000 :max-codings 5)
 ```
 
+## Request-head checks
+
+No backend sends a request that a CR, LF or NUL can split. `send` and
+`send-async` call `check-request-head` on the final URL and the merged client
+and request headers before the backend sees the request; `make-http-request`
+already refuses a bad method or header. All signal `http-protocol-error`; the
+report names the header, never its value.
+
+```lisp
+(http-protocol:check-request-head :get "/a" '(("x-a" . "1")))  ; => T
+(http-protocol:http-token-p "x-request-id")                     ; => T
+(http-protocol:valid-header-value-p (format nil "a~%b"))        ; => NIL
+;; HTTP/2: :pseudo-headers-p t lets ":authority" etc. through the name check
+```
+
 ## Closing a client
 
 `(close-http-client client)` closes a client of any backend; the backend

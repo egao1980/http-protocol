@@ -221,6 +221,10 @@ other than chunked)."
                  (refuse "unsupported transfer coding in transfer-encoding" 501))
                (values :chunked nil)))
             (cl
+             ;; RFC 9112 §6.3: a repeated field is refused even with equal
+             ;; values (#114); a list in one field must agree.
+             (when (rest cl)
+               (refuse "repeated content-length field"))
              (let ((lengths (mapcar (lambda (e)
                                       (unless (and (plusp (length e))
                                                    (every (lambda (c) (char<= #\0 c #\9)) e))

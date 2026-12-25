@@ -291,8 +291,6 @@
   (ok (equal '(:length 5) (%framing '(("content-length" . "5")))))
   (ok (equal '(:length 0) (%framing '(("content-length" . "0")))))
   (ok (equal '(:length 5) (%framing '(("content-length" . "5, 5")))))
-  (ok (equal '(:length 5) (%framing '(("content-length" . "5")
-                                      ("content-length" . "5")))))
   (ok (equal '(:length 12345678901234567890)
              (%framing '(("content-length" . "12345678901234567890")))))
   (ok (equal '(:chunked nil) (%framing '(("transfer-encoding" . "chunked")))))
@@ -329,6 +327,17 @@
   (let ((c (%framing-error '(("transfer-encoding" . "gzip")))))
     (ok (typep c 'bad-body-framing))
     (ok (eql 400 (%status-of c)))))
+
+(deftest request-body-framing-repeated-content-length
+  ;; RFC 9112 §6.3 lets a server refuse a repeated Content-Length field,
+  ;; even with equal values (#114); a list in one field still reads.
+  (dolist (headers '((("content-length" . "3") ("content-length" . "3"))
+                     (("Content-Length" . "3") ("content-length" . "3"))
+                     (("content-length" . "3") ("host" . "h") ("content-length" . "3, 3"))))
+    (let ((c (%framing-error headers)))
+      (ok (typep c 'bad-body-framing) (prin1-to-string headers))
+      (ok (eql 400 (%status-of c)) (prin1-to-string headers))))
+  (ok (equal '(:length 3) (%framing '(("content-length" . "3, 3"))))))
 
 (deftest request-body-framing-reads-request-head-output
   (let ((headers (fourth (%head "POST / HTTP/1.1" "Host: h"

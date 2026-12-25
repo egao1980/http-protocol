@@ -253,10 +253,11 @@ per character.
   for requests. HEADERS as `read-request-head` gives them (names compared
   case-insensitively).
   - `:none nil`: no Content-Length, no Transfer-Encoding (no body).
-  - `:length n`: Content-Length, digits only; repeated lines or a list of the
-    same number are one length.
+  - `:length n`: one Content-Length field, digits only; a list of the same
+    number in that field is one length.
   - `:chunked nil`: Transfer-Encoding is exactly `chunked` (case ignored).
-  - `bad-body-framing` 400: both headers; differing or non-digit lengths
+  - `bad-body-framing` 400: both headers; a repeated Content-Length field,
+    even with equal values; differing or non-digit lengths
     (`+5`, `-1`, empty); chunked not last, chunked twice, an empty coding, or
     Transfer-Encoding without chunked. 501: another coding before a final
     chunked.

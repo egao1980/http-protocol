@@ -160,8 +160,10 @@ Never loads ASDF systems at request time: load the http-encoding-* backend
       ((:gzip :deflate :br :zstd :snappy) (%coding-available-p c))
       (otherwise nil))))
 
-(defun available-content-codings (&key (warn t))
-  "Codings we can decode, preference order for Accept-Encoding."
+(defun available-content-codings (&key (warn nil))
+  "Codings we can decode, preference order for Accept-Encoding. A coding
+   whose backend is not loaded is left out; WARN T also warns once about it
+   (#109: by default it is left out silently)."
   (let ((out '()))
     (dolist (c '(:gzip :deflate :br :zstd :snappy))
       (if (content-coding-supported-p c)
@@ -172,7 +174,7 @@ Never loads ASDF systems at request time: load the http-encoding-* backend
 (defun default-accept-encoding (&key (as :string))
   "Default Accept-Encoding from available backends.
    AS :string → header value; :list → keyword list."
-  (let ((codings (available-content-codings :warn t)))
+  (let ((codings (available-content-codings)))
     (ecase as
       (:list codings)
       (:string

@@ -166,6 +166,55 @@ the body is read. `:want-stream t` bodies have no body limit.
 (http-protocol:decode-content-codings '(:gzip) octets :max-octets 10000000 :max-codings 5)
 ```
 
+## Request-head checks
+
+No backend sends a request that a CR, LF or NUL can split. `send` and
+`send-async` call `check-request-head` on the final URL and the merged client
+and request headers before the backend sees the request; `make-http-request`
+already refuses a bad method or header. All signal `http-protocol-error`; the
+report names the header, never its value.
+
+```lisp
+(http-protocol:check-request-head :get "/a" '(("x-a" . "1")))  ; => T
+(http-protocol:http-token-p "x-request-id")                     ; => T
+(http-protocol:valid-header-value-p (format nil "a~%b"))        ; => NIL
+;; HTTP/2: :pseudo-headers-p t lets ":authority" etc. through the name check
+```
+
+## Cancel tokens
+
+`(make-http-request … :token token)` (and `http:get-async url :token token`)
+carries an event-protocol cancel token to the backend: canceling it aborts the
+request and fails it with the token's reason. Only a backend with
+`backend-supports-cancel-token-p` takes one; any other refuses the request
+with `unsupported-operation`, so a token is never ignored.
+
+## h2c
+
+`:http-version :http/2` on an `http://` URL means HTTP/2 over cleartext with
+prior knowledge (RFC 9113 §3.3), no Upgrade; `:auto` there stays HTTP/1.1.
+Backends ask `(http2-prior-knowledge-p version scheme)`.
+
+## Closing a client
+
+`(close-http-client client)` closes a client of any backend; the backend
+releases what it holds (method on `backend-close-client`, default: nothing).
+`http:with-client` closes the client it made when its body exits.
+
+## Cache-Control and freshness
+
+`parse-cache-control` splits a Cache-Control value (RFC 9111 §5.2);
+`response-freshness` gives the seconds a response stays fresh in a private
+cache (§4.2): the first max-age less Age, never below 0; 0 for no-store, an
+unqualified no-cache or an invalid max-age; NIL without max-age. s-maxage is
+ignored (shared caches only).
+
+```lisp
+(http-protocol:parse-cache-control "max-age=60, no-cache=\"set-cookie\", Public")
+;; => (("max-age" . "60") ("no-cache" . "set-cookie") ("public"))
+(http-protocol:response-freshness response) ; Cache-Control: max-age=60, Age: 10 => 50
+```
+
 **Brief:** [cl-stack `docs/capabilities/http-protocol.md`](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/http-protocol.md)
 
 ## Tracking

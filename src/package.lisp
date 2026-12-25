@@ -301,7 +301,18 @@
            #:*max-interim-responses*
            #:*max-response-body-octets*
            #:*max-content-codings*
-           #:client-response-limit))
+           #:client-response-limit
+           #:parse-cache-control
+           #:response-freshness
+           #:close-http-client
+           #:backend-close-client
+           #:apply-url-userinfo!
+           #:check-request-head
+           #:http-token-p
+           #:valid-header-value-p
+           #:http2-prior-knowledge-p
+           #:http-request-token
+           #:backend-supports-cancel-token-p))
 
 (defpackage #:http
   (:use #:cl #:http-protocol)

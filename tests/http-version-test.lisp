@@ -13,6 +13,17 @@
   (ok (equal '("h2" "http/1.1") (alpn-protocols-for-version :http/2)))
   (ok (equal '("http/1.1") (alpn-protocols-for-version :http/1.1))))
 
+(deftest http2-prior-knowledge-on-cleartext
+  ;; #88: a forced :http/2 on http:// is h2c with prior knowledge (RFC 9113
+  ;; §3.3, no Upgrade); :auto on http:// stays HTTP/1.1; https:// uses ALPN.
+  (ok (http2-prior-knowledge-p :http/2 "http"))
+  (ok (http2-prior-knowledge-p "2" :http))
+  (ok (http2-prior-knowledge-p :http/2 "HTTP"))
+  (ok (not (http2-prior-knowledge-p :auto "http")))
+  (ok (not (http2-prior-knowledge-p :http/1.1 "http")))
+  (ok (not (http2-prior-knowledge-p :http/2 "https")))
+  (ok (not (http2-prior-knowledge-p :http/2 nil))))
+
 (deftest http-version-from-alpn-maps
   (ok (eq :http/2 (http-version-from-alpn "h2")))
   (ok (eq :http/1.1 (http-version-from-alpn "http/1.1")))

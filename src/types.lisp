@@ -152,6 +152,11 @@
                  "Override client preference: :auto | :http/1.1 | :http/2 | NIL (inherit).")
    (raise-for-status :initarg :raise-for-status :accessor http-request-raise-for-status
                      :initform nil)
+   (token :initarg :token :accessor http-request-token :initform nil
+          :documentation "An event-protocol cancel token, or NIL. Canceling it aborts
+        the request: connect, write or read stop, the connection is not pooled,
+        and the request fails with the token's reason. Only a backend with
+        BACKEND-SUPPORTS-CANCEL-TOKEN-P takes one.")
    (extras :initarg :extras :accessor http-request-extras :initform nil
            :documentation "Plist of backend-specific overrides.")))
 

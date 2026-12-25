@@ -7,6 +7,29 @@
   (or (http-request-auth request)
       (and client (http-client-auth client))))
 
+(defun apply-url-userinfo! (client request)
+  "Take userinfo out of REQUEST's URL (http://user:pw@host/), so no backend
+sends it. When neither REQUEST nor CLIENT has :auth, it becomes REQUEST's
+(:basic user password), percent-decoded; no password is \"\" (requests,
+httpx, curl). Destructive. Returns the URL."
+  (check-type request http-request)
+  (let ((url (http-request-url request)))
+    (when (and url (plusp (length (string url))))
+      (let* ((uri (quri:copy-uri (quri:uri url)))
+             (userinfo (quri:uri-userinfo uri)))
+        (when userinfo
+          (setf (quri:uri-userinfo uri) nil
+                (http-request-url request) (quri:render-uri uri))
+          (unless (effective-auth client request)
+            (let ((colon (position #\: userinfo)))
+              (setf (http-request-auth request)
+                    (list :basic
+                          (quri:url-decode (subseq userinfo 0 colon) :lenient t)
+                          (if colon
+                              (quri:url-decode (subseq userinfo (1+ colon)) :lenient t)
+                              "")))))))))
+  (http-request-url request))
+
 (defun %basic-b64 (user password)
   (encoding-protocol:encode (format nil "~A:~A" user password) :encoding :base64))
 

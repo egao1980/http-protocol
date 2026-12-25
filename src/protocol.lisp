@@ -107,6 +107,20 @@
                   (list (cons "User-Agent" *default-user-agent*)))))
   request)
 
+(defgeneric backend-supports-cancel-token-p (backend)
+  (:documentation "T when BACKEND honours a request's cancel token
+(HTTP-REQUEST-TOKEN). SEND and SEND-ASYNC refuse a request with a token on
+any other backend (UNSUPPORTED-OPERATION), so a token is never silently
+ignored. Default: NIL.")
+  (:method ((backend http-backend)) nil))
+
+(defun %check-request-token (backend request)
+  (when (and (http-request-token request)
+             (not (backend-supports-cancel-token-p backend)))
+    (error 'unsupported-operation :operation :cancel-token
+                                  :message (format nil "backend ~A does not take a cancel token"
+                                                   (backend-name backend)))))
+
 (defgeneric send (backend client request &key)
   (:documentation
    "Perform REQUEST on CLIENT via BACKEND. Blocking → HTTP-RESPONSE.
@@ -116,9 +130,14 @@
     or OS), enforce via ENSURE-HTTP-VERSION-AVAILABLE, and set
     RESPONSE-HTTP-VERSION. Framing/HPACK stay in the backend.")
   (:method :before ((backend http-backend) client request &key)
+    (%check-request-token backend request)
     (apply-client-base-url! client request)
+    (apply-url-userinfo! client request)
     (finalize-request-url! request)
     (apply-default-user-agent! client request)
+    (check-request-head (http-request-method request) (http-request-url request)
+                        (merge-headers (and client (http-client-headers client))
+                                       (http-request-headers request)))
     (unless (backend-keeps-secrets-p backend)
       (reveal-request-secrets! client request))
     (let ((pref (effective-http-version client request)))
@@ -147,9 +166,14 @@
     :BEFORE joins CLIENT :base-url (relative URL) then merges REQUEST :params.")
   (:method :before ((backend http-backend) client request &key callback error-callback)
     (declare (ignore callback error-callback))
+    (%check-request-token backend request)
     (apply-client-base-url! client request)
+    (apply-url-userinfo! client request)
     (finalize-request-url! request)
     (apply-default-user-agent! client request)
+    (check-request-head (http-request-method request) (http-request-url request)
+                        (merge-headers (and client (http-client-headers client))
+                                       (http-request-headers request)))
     (unless (backend-keeps-secrets-p backend)
       (reveal-request-secrets! client request))
     (let ((pref (effective-http-version client request)))
@@ -171,6 +195,22 @@
     (error 'unsupported-operation :operation 'cancel-request
            :message (format nil "backend ~A does not implement CANCEL-REQUEST"
                             (backend-name backend)))))
+
+(defgeneric backend-close-client (backend client)
+  (:documentation "Release what BACKEND holds for CLIENT: an own I/O thread,
+its pooled connections. Called by CLOSE-HTTP-CLIENT; may run more than
+once for the same client. Default: nothing to release.")
+  (:method ((backend http-backend) client)
+    (declare (ignore client))
+    nil))
+
+(defgeneric close-http-client (client)
+  (:documentation "Close CLIENT whatever its backend (httpx Client.close(),
+Java HttpClient.close()): the backend releases what it holds for it
+(BACKEND-CLOSE-CLIENT). Safe to call twice. Returns CLIENT.")
+  (:method ((client http-client))
+    (backend-close-client (http-client-backend client) client)
+    client))
 
 (defun raise-for-status (response)
   "Signal http-client-error / http-server-error when status is 4xx/5xx."

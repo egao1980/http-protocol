@@ -301,7 +301,9 @@
            #:*max-interim-responses*
            #:*max-response-body-octets*
            #:*max-content-codings*
-           #:client-response-limit))
+           #:client-response-limit
+           #:parse-cache-control
+           #:response-freshness))
 
 (defpackage #:http
   (:use #:cl #:http-protocol)

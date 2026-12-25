@@ -166,6 +166,20 @@ the body is read. `:want-stream t` bodies have no body limit.
 (http-protocol:decode-content-codings '(:gzip) octets :max-octets 10000000 :max-codings 5)
 ```
 
+## Cache-Control and freshness
+
+`parse-cache-control` splits a Cache-Control value (RFC 9111 §5.2);
+`response-freshness` gives the seconds a response stays fresh in a private
+cache (§4.2): the first max-age less Age, never below 0; 0 for no-store, an
+unqualified no-cache or an invalid max-age; NIL without max-age. s-maxage is
+ignored (shared caches only).
+
+```lisp
+(http-protocol:parse-cache-control "max-age=60, no-cache=\"set-cookie\", Public")
+;; => (("max-age" . "60") ("no-cache" . "set-cookie") ("public"))
+(http-protocol:response-freshness response) ; Cache-Control: max-age=60, Age: 10 => 50
+```
+
 **Brief:** [cl-stack `docs/capabilities/http-protocol.md`](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/http-protocol.md)
 
 ## Tracking

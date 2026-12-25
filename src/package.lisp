@@ -309,7 +309,8 @@
            #:apply-url-userinfo!
            #:check-request-head
            #:http-token-p
-           #:valid-header-value-p))
+           #:valid-header-value-p
+           #:http2-prior-knowledge-p))
 
 (defpackage #:http
   (:use #:cl #:http-protocol)

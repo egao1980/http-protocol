@@ -4,13 +4,14 @@
 ;;;
 ;;; Layering (CLOS split):
 ;;;   http-protocol  — preference keywords, ALPN offer/map (RFC 7301),
+;;;                    h2c prior-knowledge policy (RFC 9113 §3.3),
 ;;;                    HTTP/2 header field rules (RFC 9113 §8.2–8.3),
 ;;;                    capability query on BACKEND.
 ;;;   backends       — TLS ALPN, RFC 9113 framing/HPACK (or OS stack),
 ;;;                    fill RESPONSE-HTTP-VERSION with what was negotiated.
 ;;;
 ;;; Wire framing, stream IDs, flow control, HPACK tables → backends only.
-;;; Push promise (RFC 9113 §8.4) and h2c prior-knowledge → P2.
+;;; Push promise (RFC 9113 §8.4) → P2.
 
 (defparameter *valid-http-versions*
   '(:auto :http/1.1 :http/2)
@@ -70,10 +71,19 @@
 
    :auto / :http/2 → (\"h2\" \"http/1.1\") — prefer HTTP/2
    :http/1.1       → (\"http/1.1\")
-   Cleartext h2c is not ALPN; backends reject forced :http/2 on http:// until P2."
+   Cleartext h2c is not ALPN: see HTTP2-PRIOR-KNOWLEDGE-P."
   (ecase (normalize-http-version version)
     ((:auto :http/2) '("h2" "http/1.1"))
     (:http/1.1 '("http/1.1"))))
+
+(defun http2-prior-knowledge-p (version scheme)
+  "T when a request with VERSION preference to a SCHEME URL is HTTP/2 over
+cleartext with prior knowledge (h2c, RFC 9113 §3.3): VERSION is :http/2 and
+SCHEME is http. The client sends the connection preface at once, with no
+Upgrade. :auto on http:// stays HTTP/1.1; https:// negotiates with ALPN."
+  (and scheme
+       (string-equal (string scheme) "http")
+       (eq :http/2 (normalize-http-version version))))
 
 (defun http-version-from-alpn (alpn)
   "Map selected ALPN identity → :http/2 | :http/1.1 | NIL (RFC 7301 / 9113)."

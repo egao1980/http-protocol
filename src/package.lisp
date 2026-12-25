@@ -328,7 +328,8 @@
            #:incomplete-request-head
            #:request-head-too-large
            #:bad-body-framing
-           #:bad-request-body))
+           #:bad-request-body
+           #:*max-chunk-line-octets*))
 
 (defpackage #:http
   (:use #:cl #:http-protocol)

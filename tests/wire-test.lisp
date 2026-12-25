@@ -267,6 +267,14 @@
                         :max-head-octets 1000)))
     (ok (typep c 'request-head-too-large))))
 
+(deftest read-request-head-size-limit-at-least-one
+  ;; A limit of 0 cannot read any head (#113): refused up front.
+  (ok (signals (read-request-head (%wire "GET / HTTP/1.1" "Host: h" "")
+                                  :max-head-octets 0)
+               'type-error))
+  (ok (signals (read-request-head (%wire-octets (%latin1 "")) :max-head-octets 0)
+               'type-error)))
+
 (deftest read-request-head-report-hides-values
   ;; A condition report names the field, never its value (it may be a secret).
   (let ((c (%head-error (%wire "GET / HTTP/1.1" "Host: h"
@@ -411,6 +419,64 @@
                  (http-request-error (c) c))))
         (ok (typep c 'bad-request-body) (prin1-to-string wire))
         (ok (eql 400 (%status-of c)) (prin1-to-string wire))))))
+
+(defun %chunked-error (wire &rest keys)
+  (handler-case
+      (progn (slurp-octets (apply #'make-chunked-input-stream
+                                  (%wire-octets (%latin1 wire)) keys))
+        :none)
+    (http-request-error (c) c)))
+
+(deftest chunked-input-size-digits-are-ascii
+  ;; Hex digits are 0-9 A-F a-f octets only (#113): no other character.
+  (let ((nl (%crlf-string)))
+    (dolist (octet '(178 179 185 188 255))  ; ² ³ ¹ ¼ ÿ
+      (let ((c (%chunked-error (%chunked-text (string (code-char octet)) nl "a" nl
+                                              "0" nl nl))))
+        (ok (typep c 'bad-request-body) (prin1-to-string octet))))
+    (ok (equal "0123456789abcdefghijklmnopqrstuvwxyz"
+               (map 'string #'code-char
+                    (slurp-octets
+                     (make-chunked-input-stream
+                      (%wire-octets
+                       (%latin1 (%chunked-text "a" nl "0123456789" nl
+                                               "1A" nl "abcdefghijklmnopqrstuvwxyz" nl
+                                               "0" nl nl))))))))))
+
+(deftest chunked-input-line-limit
+  ;; Each chunk-size line (extensions and CRLF included) and the whole trailer
+  ;; section (final CRLF included) stay within :MAX-LINE-OCTETS (#113).
+  (ok (= 8192 *max-chunk-line-octets*))
+  (let* ((nl (%crlf-string))
+         (ext (%chunked-text "1;x=yyyy" nl))   ; 10 octets
+         (wire (%chunked-text ext "a" nl "0" nl nl)))
+    (ok (equal "a" (map 'string #'code-char
+                        (slurp-octets (make-chunked-input-stream
+                                       (%wire-octets (%latin1 wire))
+                                       :max-line-octets 10)))))
+    (let ((c (%chunked-error wire :max-line-octets 9)))
+      (ok (typep c 'bad-request-body))
+      (ok (eql 400 (%status-of c)))))
+  (let* ((nl (%crlf-string))
+         (trailers (%chunked-text "X-A: 1" nl "X-B: 2" nl nl))  ; 18 octets
+         (wire (%chunked-text "1" nl "a" nl "0" nl trailers "NEXT")))
+    (let ((raw (%wire-octets (%latin1 wire))))
+      (ok (equal "a" (map 'string #'code-char
+                          (slurp-octets (make-chunked-input-stream
+                                         raw :max-line-octets 18)))))
+      (ok (equal "NEXT" (%rest-string raw))))
+    (ok (typep (%chunked-error wire :max-line-octets 17) 'bad-request-body)))
+  ;; An endless extension stops at the limit, not at EOF.
+  (ok (typep (%chunked-error (concatenate 'string "1;" (make-string 5000 :initial-element #\a))
+                             :max-line-octets 100)
+             'bad-request-body))
+  ;; The default special applies when no key is given.
+  (progv '(*max-chunk-line-octets*) '(5)
+    (ok (typep (%chunked-error (%chunked-text "1;x=y" (%crlf-string) "a" (%crlf-string)
+                                              "0" (%crlf-string) (%crlf-string)))
+               'bad-request-body)))
+  (ok (signals (make-chunked-input-stream (%wire-octets (%latin1 "")) :max-line-octets 0)
+               'type-error)))
 
 ;;; --- Content-Length input ----------------------------------------------
 

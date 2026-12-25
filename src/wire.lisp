@@ -169,7 +169,7 @@ and HEADERS, a list of (NAME . VALUE) with NAME lower-cased, in order. A
 single NIL when STREAM is at EOF before any octet. STREAM is left at the
 first body octet. MAX-HEAD-OCTETS counts every octet of the head. Refused
 heads signal a subclass of HTTP-REQUEST-ERROR."
-  (check-type max-head-octets (integer 0))
+  (check-type max-head-octets (integer 1))
   (multiple-value-bind (buf lines) (%read-head-block stream max-head-octets)
     (unless buf
       (return-from read-request-head nil))
@@ -243,6 +243,10 @@ other than chunked)."
    (remaining :initarg :remaining :initform 0 :accessor %framed-remaining
               :documentation "Octets the current chunk or body still owes.")
    (chunked-p :initarg :chunked-p :initform nil :reader %framed-chunked-p)
+   (line-limit :initarg :line-limit :initform 0 :reader %framed-line-limit
+               :documentation "Most octets of one chunk-size line or of the trailers.")
+   (line-octets :initform 0 :accessor %framed-line-octets
+                :documentation "Octets read so far of the current line or trailers.")
    (state :initarg :state :accessor %framed-state
           :documentation ":DATA, :CHUNK-HEAD, :EOF or :BROKEN."))
   (:documentation "A request body read off SOURCE: a counted body, or chunked.
@@ -256,23 +260,37 @@ other than chunked)."
   (or (read-byte (%framed-source s) nil nil)
       (%body-fail s "EOF inside request body")))
 
+(defun %line-octet (s)
+  "One octet of a chunk-size line or of the trailers, within the line limit."
+  (when (>= (%framed-line-octets s) (%framed-line-limit s))
+    (%body-fail s "chunk-size line or trailers too long"))
+  (incf (%framed-line-octets s))
+  (%body-octet s))
+
+(defun %hex-digit-value (octet)
+  "The value of the hex digit OCTET (0-9 A-F a-f), or NIL."
+  (cond ((<= 48 octet 57) (- octet 48))
+        ((<= 65 octet 70) (- octet 55))
+        ((<= 97 octet 102) (- octet 87))))
+
 (defun %expect-lf (s)
-  (unless (= 10 (%body-octet s))
+  (unless (= 10 (%line-octet s))
     (%body-fail s "bad line end in chunked body")))
 
 (defun %skip-to-line-end (s)
   "Skip octets up to and including the next CRLF."
-  (loop for octet = (%body-octet s)
+  (loop for octet = (%line-octet s)
         until (= octet 13)
         when (= octet 10) do (%body-fail s "bare LF in chunked body"))
   (%expect-lf s))
 
 (defun %read-chunk-size (s)
   "Read a chunk-size line (hex size, extensions ignored) → the size."
+  (setf (%framed-line-octets s) 0)
   (let ((size 0) (digits 0))
     (loop
-      (let* ((octet (%body-octet s))
-             (digit (digit-char-p (code-char octet) 16)))
+      (let* ((octet (%line-octet s))
+             (digit (%hex-digit-value octet)))
         (cond (digit
                (when (> (incf digits) 16)
                  (%body-fail s "chunk size too long"))
@@ -289,8 +307,9 @@ other than chunked)."
 
 (defun %skip-trailers (s)
   "Read trailer lines up to and including the empty line, dropping them."
+  (setf (%framed-line-octets s) 0)
   (loop
-    (let ((octet (%body-octet s)))
+    (let ((octet (%line-octet s)))
       (cond ((= octet 13) (%expect-lf s) (return))
             ((= octet 10) (%body-fail s "bare LF in chunked trailers"))
             (t (%skip-to-line-end s))))))
@@ -304,8 +323,10 @@ other than chunked)."
       (:data
        (cond ((plusp (%framed-remaining s)) (return t))
              ((%framed-chunked-p s)
-              (unless (= 13 (%body-octet s))
-                (%body-fail s "no CRLF after chunk data"))
+              (progn
+                (unless (= 13 (%body-octet s))
+                  (%body-fail s "no CRLF after chunk data"))
+                (setf (%framed-line-octets s) 0))
               (%expect-lf s)
               (setf (%framed-state s) :chunk-head))
              (t (setf (%framed-state s) :eof))))
@@ -337,12 +358,20 @@ other than chunked)."
                (setf pos got)))
     pos))
 
-(defun make-chunked-input-stream (stream)
+(defvar *max-chunk-line-octets* 8192
+  "Default for MAKE-CHUNKED-INPUT-STREAM's :MAX-LINE-OCTETS: the most octets a
+   chunk-size line (extensions and CRLF included) or the trailer section (its
+   final CRLF included) may take.")
+
+(defun make-chunked-input-stream (stream &key (max-line-octets *max-chunk-line-octets*))
   "Binary input stream of the chunked body read off STREAM (RFC 9112 §7.1):
 sizes in hex, extensions ignored, trailers read and dropped. EOF after the
 last chunk's final CRLF, with STREAM left right there. CLOSE leaves STREAM
-open. Bad syntax or EOF signals BAD-REQUEST-BODY."
-  (make-instance '%framed-input-stream :source stream :state :chunk-head :chunked-p t))
+open. Bad syntax, EOF, or a chunk-size line or trailer section over
+MAX-LINE-OCTETS signals BAD-REQUEST-BODY."
+  (check-type max-line-octets (integer 1))
+  (make-instance '%framed-input-stream :source stream :state :chunk-head :chunked-p t
+                                       :line-limit max-line-octets))
 
 (defun make-content-length-input-stream (stream length)
   "Binary input stream of exactly LENGTH octets read off STREAM, then EOF.

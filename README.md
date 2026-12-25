@@ -233,7 +233,8 @@ per character.
   - Empty lines before the request line are skipped. Lines end in CRLF; a bare
     CR or LF is refused.
   - `*max-request-head-octets*` (default 65536) counts every octet of the head,
-    CRLFs and skipped empty lines included; exactly at the limit is fine.
+    CRLFs and skipped empty lines included; exactly at the limit is fine. The
+    limit is a positive integer (`type-error` otherwise).
 - **Refused heads** signal a subclass of `http-request-error` (itself an
   `http-protocol-error`). `request-error-status` is the status a server answers
   with (initarg `:status`):
@@ -261,11 +262,15 @@ per character.
     (`+5`, `-1`, empty); chunked not last, chunked twice, an empty coding, or
     Transfer-Encoding without chunked. 501: another coding before a final
     chunked.
-- **`make-chunked-input-stream (stream)`**: the decoded body. Sizes in hex
-  (either case), chunk extensions ignored, trailers read and dropped. EOF after
-  the last chunk's final CRLF, and STREAM is left right there (the next request
-  head can be read). `close` does not close STREAM. Bad syntax or EOF:
-  `bad-request-body`.
+- **`make-chunked-input-stream (stream &key (max-line-octets *max-chunk-line-octets*))`**:
+  the decoded body. Sizes in hex (`0-9 A-F a-f` octets), chunk extensions
+  ignored, trailers read and dropped. EOF after the last chunk's final CRLF,
+  and STREAM is left right there (the next request head can be read). `close`
+  does not close STREAM. Bad syntax or EOF: `bad-request-body`.
+  - `*max-chunk-line-octets*` (default 8192) bounds each chunk-size line
+    (extensions and CRLF included) and the whole trailer section (its final
+    CRLF included); exactly at the limit is fine, over it is
+    `bad-request-body`. A positive integer.
 - **`make-content-length-input-stream (stream length)`**: exactly LENGTH
   octets, then EOF; STREAM left after them, not closed by `close`. EOF before
   LENGTH: `bad-request-body`.

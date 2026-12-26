@@ -108,9 +108,20 @@
         (format nil "[~A]:~A" host port)
         (format nil "~A:~A" host port))))
 
+(defun %ipv4-tail-as-hextets (string)
+  "\"::ffff:1.2.3.4\" → \"::ffff:102:304\" (RFC 4291 2.2 form 3); else STRING."
+  (let ((colon (position #\: string :from-end t)))
+    (multiple-value-bind (address bits)
+        (and colon (find #\. string :start colon)
+             (parse-ip-address (subseq string (1+ colon))))
+      (if (eql bits 32)
+          (format nil "~A~(~X:~X~)" (subseq string 0 (1+ colon))
+                  (ldb (byte 16 16) address) (ldb (byte 16 0) address))
+          string))))
+
 (defun %parse-ipv6-bytes (string)
   "Expand IPv6 literal → 16-byte vector, or NIL."
-  (let* ((s (strip-ipv6-brackets string))
+  (let* ((s (%ipv4-tail-as-hextets (strip-ipv6-brackets string)))
          (dbl (search "::" s)))
     (labels ((hextets (part)
                (if (zerop (length part))
@@ -258,7 +269,7 @@
 (defun host-bypassed-p (host no-proxy)
   "True if HOST matches NO-PROXY (string or list of globs/patterns).
 
-   Patterns (per entry): \"*\", hostname globs (*.corp), domain suffix,
+   Patterns (per entry): \"*\", globs (*.corp, 192.168.*), domain suffix,
    IP literal, or CIDR (10.0.0.0/8, fd00::/8). List form preferred."
   (when (and host no-proxy)
     (let ((host (strip-ipv6-brackets host))
@@ -267,9 +278,10 @@
         (some (lambda (pattern)
                 (and (plusp (length pattern))
                      (or (string= pattern "*")
-                         (if address
-                             (ip-matches-pattern-p address total-bits pattern)
-                             (hostname-matches-pattern-p host pattern)))))
+                         (cond ((not address) (hostname-matches-pattern-p host pattern))
+                               ((find-if (lambda (c) (find c "*?")) pattern)
+                                (hostname-glob-match-p host pattern))
+                               (t (ip-matches-pattern-p address total-bits pattern))))))
               patterns)))))
 
 (defun normalize-proxy (proxy)
@@ -447,8 +459,7 @@
         (return-from resolve-proxy nil))
       (or (select-proxy (quri:uri-scheme u) host
                        (normalize-proxy (proxy-config-proxy config)))
-          (when (and (proxy-config-script-text config)
-                     (proxy-config-script-url config))
+          (when (proxy-config-script-text config)
             (evaluate-proxy-script config u
                                    :script (proxy-config-script-text config)))
           (when (proxy-config-use-system-proxy config)

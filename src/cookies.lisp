@@ -22,29 +22,49 @@
                  :path (or origin-path "/")
                  :sanity-check nil)))
 
+(defstruct (exchange-cookie-jar (:include cl-cookie:cookie-jar))
+  "The cookies of one exchange whose request has :COOKIES. SESSION is the
+   client's jar."
+  session)
+
+(defun %exchange-cookie-jar (session alist uri)
+  (let* ((host (or (quri:uri-host uri) ""))
+         (path (or (quri:uri-path uri) "/"))
+         (own (%alist-cookies alist host path))
+         (jar (make-exchange-cookie-jar :session session))
+         (replaced (remove-if-not
+                    (lambda (cookie)
+                      (find (cl-cookie:cookie-name cookie) own
+                            :key #'cl-cookie:cookie-name :test #'string=))
+                    (cl-cookie:cookie-jar-host-cookies session host path
+                                                       :securep t))))
+    (setf (cl-cookie:cookie-jar-cookies jar)
+          (append (remove-if (lambda (cookie) (member cookie replaced))
+                             (cl-cookie:cookie-jar-cookies session))
+                  own))
+    jar))
+
 (defun resolve-cookie-jar (client request &key url)
   "Cookie jar for this exchange.
 
-   - REQUEST :cookies is a cookie-jar → use it (and merge alist extras? no).
-   - REQUEST :cookies is an alist → merge into CLIENT jar (requests-style).
+   - REQUEST :cookies is a cookie-jar → that jar.
+   - REQUEST :cookies is an alist → a jar for this exchange only: CLIENT's
+     cookies and the alist, whose value wins over a client cookie of the same
+     name for the request's host. MERGE-RESPONSE-COOKIES into it also stores
+     Set-Cookie in CLIENT's jar.
    - else → CLIENT jar (created if missing).
 
    Side-effect: may set CLIENT's jar slot when it was NIL."
-  (let* ((req-cookies (http-request-cookies request))
-         (jar (cond
-                ((typep req-cookies 'cl-cookie:cookie-jar) req-cookies)
-                (t
-                 (let ((j (ensure-cookie-jar (http-client-cookie-jar client))))
-                   (unless (http-client-cookie-jar client)
-                     (setf (http-client-cookie-jar client) j))
-                   j)))))
-    (when (and (listp req-cookies) (not (null req-cookies))
-               (not (typep req-cookies 'cl-cookie:cookie-jar)))
-      (let* ((uri (quri:uri (or url (http-request-url request))))
-             (host (or (quri:uri-host uri) ""))
-             (path (or (quri:uri-path uri) "/")))
-        (cl-cookie:merge-cookies jar (%alist-cookies req-cookies host path))))
-    jar))
+  (let ((cookies (http-request-cookies request)))
+    (if (typep cookies 'cl-cookie:cookie-jar)
+        cookies
+        (let ((session (or (http-client-cookie-jar client)
+                           (setf (http-client-cookie-jar client)
+                                 (ensure-cookie-jar nil)))))
+          (if cookies
+              (%exchange-cookie-jar session cookies
+                                    (quri:uri (or url (http-request-url request))))
+              session)))))
 
 (defun cookie-header-value (jar url)
   "Cookie request-header value for URL from JAR, or NIL if none match."
@@ -94,5 +114,9 @@
           nil)))
     (setf parsed (nreverse parsed))
     (when (and jar parsed)
-      (cl-cookie:merge-cookies jar parsed))
+      ;; MERGE-COOKIES links the list it gets into the jar's, destructively.
+      (cl-cookie:merge-cookies jar (copy-list parsed))
+      (when (exchange-cookie-jar-p jar)
+        (cl-cookie:merge-cookies (exchange-cookie-jar-session jar)
+                                 (copy-list parsed))))
     parsed))

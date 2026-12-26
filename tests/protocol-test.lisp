@@ -64,6 +64,16 @@
       (available-content-codings))
     (ok (null warnings) (format nil "~{~A~^; ~}" warnings))))
 
+(deftest accept-encoding-header-value-forms
+  ;; #121
+  (ok (null (accept-encoding-header-value nil)))
+  (ok (equal (default-accept-encoding) (accept-encoding-header-value :default)))
+  (ok (equal (default-accept-encoding) (accept-encoding-header-value t)))
+  (ok (equal "gzip;q=0.5, *" (accept-encoding-header-value "gzip;q=0.5, *")))
+  (ok (equal "gzip,br" (accept-encoding-header-value '(:gzip "br"))))
+  (ok (equal "gzip,zstd" (accept-encoding-header-value '("X-GZip" :zstandard))))
+  (ok (equal "gzip" (accept-encoding-header-value :gzip))))
+
 (deftest coding-probe-is-serialised-across-threads
   "Worker threads making their first request at once used to probe (ASDF
 find-system / load-system) concurrently; ASDF is not thread-safe."

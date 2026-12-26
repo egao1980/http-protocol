@@ -1,5 +1,5 @@
 (defsystem "http-protocol"
-  :version "0.13.1"
+  :version "0.14.0"
   :description "CLOS HTTP client protocol for cl-stack (generics + Content-Encoding + facade)"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -29,6 +29,8 @@
                (:file "retry")
                (:file "proxy")
                (:file "proxy-windows")
+               (:file "request-target")
+               (:file "conditional")
                (:file "pool")
                (:file "pooled-stream")
                (:file "body")
@@ -74,7 +76,9 @@
                (:file "close-client-test")
                (:file "request-head-test")
                (:file "cancel-token-test")
-               (:file "wire-test"))
+               (:file "wire-test")
+               (:file "request-target-test")
+               (:file "conditional-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))

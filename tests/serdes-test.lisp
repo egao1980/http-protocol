@@ -42,6 +42,37 @@
       (ok (equal "1" (cdr (assoc "a" data :test #'string=))))
       (ok (equal "x y" (cdr (assoc "b" data :test #'string=)))))))
 
+(defun %text-of (content-type body &optional (type :auto))
+  (let ((headers (make-hash-table :test #'equal)))
+    (setf (gethash "content-type" headers) content-type)
+    (response-data (make-instance 'http-response
+                                  :status 200 :body body :headers headers)
+                   type)))
+
+(deftest text-response-data-uses-the-charset
+  ;; #129
+  (flet ((octets (&rest octets)
+           (coerce octets '(vector (unsigned-byte 8)))))
+    (let ((cafe (format nil "caf~C" (code-char 233)))
+          (latin1 (octets 99 97 102 233))
+          (utf-8 (octets 99 97 102 #xc3 #xa9)))
+      (ok (equal cafe (%text-of "text/plain; charset=iso-8859-1" latin1)))
+      (ok (equal cafe (%text-of "Text/Plain;Charset=\"ISO-8859-1\"" latin1 :text)))
+      (dolist (content-type '("text/plain; charset=utf-8"
+                              "text/plain; charset=\"utf-8\""
+                              "text/plain"
+                              ;; unknown or unreadable: UTF-8
+                              "text/plain; charset=x-nope"
+                              "text/plain; charset="
+                              "text/plain; charset"))
+        (ok (equal cafe (%text-of content-type utf-8 :text)) content-type))
+      (ok (equal cafe (%text-of nil utf-8 :text)))
+      ;; a string is text already
+      (ok (equal cafe (%text-of "text/plain; charset=iso-8859-1" cafe)))
+      ;; never replaced in silence
+      (ok (signals (%text-of "text/plain; charset=x-nope" latin1)
+                   'encoding-protocol:encoding-transcode-error)))))
+
 (deftest response-data-keeps-positional-type-and-keywords
   (let ((res (make-instance 'http-response
                             :status 200

@@ -98,3 +98,98 @@
     (ok (not (retry-should-retry-p r 1 :post :condition c))
         "a POST is not resent")
     (ok (not (retry-should-retry-p (coerce-retry nil) 1 :get :condition c)))))
+
+;;; CALL-WITH-RETRY (#120): scripted attempts, recorded pauses.
+
+(defun %scripted-response (status &key retry-after (body ""))
+  (let ((headers (make-hash-table :test #'equal)))
+    (when retry-after
+      (setf (gethash "retry-after" headers) retry-after))
+    (make-instance 'http-response :status status :headers headers :body body)))
+
+(defun %retried (steps &rest request-args)
+  "Run STEPS (a response to return or a condition to signal, one per attempt)
+   under CALL-WITH-RETRY. → (outcome attempts pauses), the outcome being the
+   response's status, or the condition signalled."
+  (let* ((request (apply #'make-http-request :url "http://x/" request-args))
+         (client (make-http-client (make-instance 'http-backend :name "x")))
+         (attempts 0)
+         (pauses '())
+         (outcome (handler-case
+                      (response-status
+                       (call-with-retry request client
+                                        (lambda ()
+                                          (incf attempts)
+                                          (let ((step (pop steps)))
+                                            (if (typep step 'condition)
+                                                (error step)
+                                                step)))
+                                        :sleep (lambda (s) (push s pauses))))
+                    (http-error (c) c))))
+    (list outcome attempts (nreverse pauses))))
+
+(deftest call-with-retry-statuses
+  (flet ((r (status &rest args) (apply #'%scripted-response status args)))
+    (ok (equal '(200 1 ()) (%retried (list (r 200)) :retry 3)))
+    (ok (equal '(200 2 (0.5d0)) (%retried (list (r 503) (r 200)) :retry 3)))
+    (ok (equal '(200 3 (0.5d0 1d0)) (%retried (list (r 503) (r 502) (r 200)) :retry 3)))
+    (ok (equal '(200 2 (7d0))
+               (%retried (list (r 429 :retry-after "7") (r 200)) :retry 3)))
+    ;; tries used up: the last response
+    (ok (equal '(503 3 (0.5d0 1d0)) (%retried (list (r 500) (r 500) (r 503)) :retry 2)))
+    ;; not asked for, not a retryable status, not an idempotent method
+    (ok (equal '(503 1 ()) (%retried (list (r 503)))))
+    (ok (equal '(404 1 ()) (%retried (list (r 404)) :retry 3)))
+    (ok (equal '(503 1 ()) (%retried (list (r 503)) :retry 3 :method :post)))))
+
+(deftest call-with-retry-conditions
+  (let ((timeout (make-condition 'http-timeout-error :message "t"))
+        (refused (make-condition 'http-connection-error :message "c"))
+        (protocol (make-condition 'http-protocol-error :message "p")))
+    (ok (equal '(200 3 (0.5d0 1d0))
+               (%retried (list timeout refused (%scripted-response 200)) :retry 3)))
+    ;; refused or used up: the same condition
+    (ok (equal (list timeout 1 '()) (%retried (list timeout) :retry 3 :method :post)))
+    (ok (equal (list protocol 1 '()) (%retried (list protocol) :retry 3)))
+    (ok (equal (list refused 2 '(0.5d0)) (%retried (list timeout refused) :retry 1)))))
+
+(deftest call-with-retry-refused-condition-keeps-its-restarts
+  (let ((request (make-http-request :url "http://x/" :method :post :retry 3))
+        (response (%scripted-response 200)))
+    (ok (eq response
+            (handler-bind ((http-timeout-error
+                             (lambda (c) (declare (ignore c)) (use-value response))))
+              (call-with-retry request nil
+                               (lambda ()
+                                 (restart-case (error 'http-timeout-error)
+                                   (use-value (v) v)))))))))
+
+(deftest call-with-retry-passes-further-values
+  (let ((response (%scripted-response 200)))
+    (ok (equal (list response :failed)
+               (multiple-value-list
+                (call-with-retry (make-http-request :url "http://x/") nil
+                                 (lambda () (values response :failed))))))))
+
+(deftest call-with-retry-closes-a-streamed-body-before-the-pause
+  (let* ((body (make-octet-input-stream (coerce-to-octets "busy")))
+         (steps (list (%scripted-response 503 :body body) (%scripted-response 200)))
+         (open-at-pause :none))
+    (call-with-retry (make-http-request :url "http://x/" :retry 1) nil
+                     (lambda () (pop steps))
+                     :sleep (lambda (s)
+                              (declare (ignore s))
+                              (setf open-at-pause (open-stream-p body))))
+    (ok (null open-at-pause))))
+
+(deftest call-with-retry-sends-a-stream-body-once
+  ;; the first attempt read it: a second one would send what is left
+  (flet ((attempts (&rest request-args)
+           (second (apply #'%retried (list (%scripted-response 503) (%scripted-response 200))
+                          :method :put :retry 3 request-args)))
+         (in () (make-octet-input-stream (coerce-to-octets "abc"))))
+    (ok (= 2 (attempts :content "abc")))
+    (ok (= 2 (attempts :files (list (cons "f" (make-http-file "abc" :filename "f"))))))
+    (ok (= 1 (attempts :content (in))))
+    (ok (= 1 (attempts :content (make-http-file (in)))))
+    (ok (= 1 (attempts :files (list (cons "f" (make-http-file (in) :filename "f"))))))))

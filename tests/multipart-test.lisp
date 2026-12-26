@@ -1,5 +1,10 @@
 (in-package #:http-protocol/tests)
 
+(defun %prepared-length (&rest request-args)
+  "Content-Length PREPARE-REQUEST-BODY gives for a request of REQUEST-ARGS."
+  (nth-value 2 (prepare-request-body
+                (apply #'make-http-request :url "http://x" request-args))))
+
 (deftest http-file-roundtrip-multipart
   "Multiple http-file parts streamed into one multipart body."
   (let* ((f1 (make-http-file (make-octet-input-stream (coerce-to-octets "one"))
@@ -87,6 +92,34 @@
         (declare (ignore extra clen))
         (ok (streamp wire))
         (ok (equalp (coerce-to-octets "abc") (slurp-octets wire)))))))
+
+;;; Content-Length counts the encoded body (#124).
+
+(defmethod encode-content-coding ((coding (eql :x-three)) input
+                                  &key &allow-other-keys)
+  (declare (ignore input))
+  (coerce-to-octets "abc"))
+
+(defmethod encode-content-coding ((coding (eql :x-stream)) input
+                                  &key &allow-other-keys)
+  (declare (ignore input))
+  (make-octet-input-stream (coerce-to-octets "abc")))
+
+(deftest prepared-content-length-of-an-encoded-body
+  (flet ((file ()
+           (make-http-file "hello hello hello" :content-length 17)))
+    (ok (eql 17 (%prepared-length :data "hello hello hello" :data-type :text)))
+    (ok (eql 3 (%prepared-length :data "hello hello hello" :data-type :text
+                                 :content-encoding :x-three)))
+    (ok (null (%prepared-length :data "hello hello hello" :data-type :text
+                                :content-encoding :x-stream)))
+    (ok (eql 17 (%prepared-length :content (file))))
+    (ok (eql 3 (%prepared-length :content (file) :content-encoding :x-three)))
+    (ok (null (%prepared-length :content (file) :content-encoding :x-stream)))
+    ;; a stream sent as it is keeps the declared length
+    (with-open-stream (in (make-octet-input-stream (coerce-to-octets "abc")))
+      (ok (eql 3 (%prepared-length
+                  :content (make-http-file in :content-length 3)))))))
 
 ;;; http-protocol#44: name / filename cannot inject; lengths are octets.
 
@@ -343,3 +376,39 @@
     (ok (http-file-p file))
     (ok (typep (http-file-content file) '(vector (unsigned-byte 8))))
     (ok (zerop (length (http-file-content file))))))
+
+;;; READ-SEQUENCE and READ-BYTE give the same octets (#123).
+
+(defun %multipart-read (buffer-size &key buffered)
+  "Body of several parts, read BUFFER-SIZE octets at a time; 0: by READ-BYTE.
+   BUFFERED: through the wrapper a backend gets."
+  (let* ((big (make-array 70000 :element-type '(unsigned-byte 8)))
+         (wrapper (make-multipart-body
+                   '(("a" . "1") ("empty" . ""))
+                   (list (cons "big" (make-http-file
+                                      (make-octet-input-stream
+                                       (map-into big (let ((i 0)) (lambda () (mod (incf i) 251)))))
+                                      :filename "b"))
+                         (cons "none" (make-http-file (coerce-to-octets "") :filename "n"))
+                         (cons "last" (make-http-file (coerce-to-octets "xyz") :filename "l")))
+                   :boundary "b0undary"))
+         (body (if buffered wrapper (buffered-stream-source wrapper)))
+         (out (make-array 0 :element-type '(unsigned-byte 8) :adjustable t :fill-pointer 0)))
+    (if (zerop buffer-size)
+        (loop for b = (read-byte body nil) while b do (vector-push-extend b out))
+        (loop with buf = (make-array (+ 2 buffer-size) :element-type '(unsigned-byte 8)
+                                                       :initial-element 255)
+              for end = (read-sequence buf body :start 1 :end (1+ buffer-size))
+              do (loop for i from 1 below end do (vector-push-extend (aref buf i) out))
+                 ;; nothing outside START / END is touched
+                 (assert (= 255 (aref buf 0) (aref buf (1+ buffer-size))))
+              while (= end (1+ buffer-size))))
+    out))
+
+(deftest multipart-read-sequence-matches-read-byte
+  (let ((expected (%multipart-read 0)))
+    (ok (< 70000 (length expected)))
+    (dolist (size '(1 7 65536 200000))
+      (ok (equalp expected (%multipart-read size)) (princ-to-string size))
+      (ok (equalp expected (%multipart-read size :buffered t))
+          (format nil "~D, buffered" size)))))

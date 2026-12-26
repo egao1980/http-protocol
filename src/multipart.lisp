@@ -325,15 +325,42 @@
         (return :eof)
         (%multipart-advance s))))
 
+(defun %multipart-copy-buf (s seq start end)
+  "Copy pending header / CRLF / closing octets of S into SEQ. → the count, 0
+   when there are none."
+  (let* ((buf (multipart-buf s))
+         (pos (multipart-buf-pos s))
+         (n (min (- end start) (- (length buf) pos))))
+    (when (plusp n)
+      (replace seq buf :start1 start :start2 pos :end2 (+ pos n))
+      (incf (multipart-buf-pos s) n))
+    n))
+
 (defmethod trivial-gray-streams:stream-read-sequence
     ((s multipart-form-stream) seq start end &key)
-  (let ((pos start))
-    (loop while (< pos end)
-          do (let ((b (trivial-gray-streams:stream-read-byte s)))
-               (when (eq b :eof) (return))
-               (setf (aref seq pos) b)
-               (incf pos)))
-    pos))
+  (loop with pos = start
+        until (or (>= pos end) (eq (multipart-phase s) :done))
+        do (let ((n (if (eq (multipart-phase s) :body)
+                        (- (read-sequence seq (multipart-body-stream s)
+                                          :start pos :end end)
+                           pos)
+                        (%multipart-copy-buf s seq pos end))))
+             (if (zerop n)
+                 (%multipart-advance s)
+                 (incf pos n)))
+        finally (return pos)))
+
+;; What the buffered wrapper of MAKE-MULTIPART-BODY reads through: a part
+;; still being written is passed on as it comes.
+(defmethod stream-read-available ((s multipart-form-stream) buffer)
+  (loop until (eq (multipart-phase s) :done)
+        do (let ((n (if (eq (multipart-phase s) :body)
+                        (stream-read-available (multipart-body-stream s) buffer)
+                        (%multipart-copy-buf s buffer 0 (length buffer)))))
+             (if (zerop n)
+                 (%multipart-advance s)
+                 (return n)))
+        finally (return 0)))
 
 (defmethod close ((s multipart-form-stream) &key abort)
   (declare (ignore abort))
@@ -376,6 +403,12 @@
          (clen (multipart-content-length parts boundary)))
     (values stream ct clen boundary)))
 
+(defun %wire-content-length (wire &optional coding declared)
+  "Octets of WIRE, or NIL when not known. DECLARED is the length before CODING,
+   so it counts only without one (#124)."
+  (cond ((vectorp wire) (length wire))
+        ((null coding) declared)))
+
 (defun prepare-request-body (request &key (buffer-size *http-stream-buffer-size*))
   "Resolve CONTENT / DATA / FORM-DATA / FILES → wire body for a backend.
 
@@ -416,7 +449,7 @@
            (let ((extra (list (cons "content-type"
                                     "application/x-www-form-urlencoded"))))
              (when ce (setf extra (acons "content-encoding" ce extra)))
-             (values wire extra (when (vectorp wire) (length wire)))))))
+             (values wire extra (%wire-content-length wire))))))
       (data
        (multiple-value-bind (wire ct clen)
            (encode-http-data data
@@ -427,7 +460,7 @@
            (let ((extra (when ct (list (cons "content-type" ct)))))
              (when ce (setf extra (acons "content-encoding" ce extra)))
              (values wire* extra
-                     (or clen (when (vectorp wire*) (length wire*))))))))
+                     (%wire-content-length wire* ce clen))))))
       ((http-file-p content)
        (multiple-value-bind (wire ce)
            (prepare-request-content content :coding coding)
@@ -436,10 +469,10 @@
                (clen (http-file-content-length content)))
            (when ct
              (setf extra (acons "content-type" ct extra)))
-           (values wire extra (or clen (when (vectorp wire) (length wire)))))))
+           (values wire extra (%wire-content-length wire ce clen)))))
       (t
        (multiple-value-bind (wire ce)
            (prepare-request-content content :coding coding)
          (values wire
                  (when ce (list (cons "content-encoding" ce)))
-                 (when (vectorp wire) (length wire))))))))
+                 (%wire-content-length wire)))))))

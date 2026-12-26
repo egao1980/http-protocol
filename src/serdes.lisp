@@ -139,6 +139,13 @@ For shared names, the newest codec supporting the requested direction wins."
 (defun %body-as-string (body)
   (encoding-protocol:decode-octets (%body-as-octets body) :encoding :utf-8))
 
+(defun %content-type-charset (content-type)
+  "The charset parameter of CONTENT-TYPE, or NIL when missing or unreadable."
+  (when content-type
+    (handler-case (mime-protocol:media-type-parameter
+                   (mime-protocol:parse-media-type content-type) "charset")
+      (mime-protocol:mime-error () nil))))
+
 (defun %encoded-to-octets (encoded)
   (etypecase encoded
     (string (encoding-protocol:encode-to-octets encoded :encoding :utf-8))
@@ -208,6 +215,8 @@ For shared names, the newest codec supporting the requested direction wins."
 
     TYPE — keyword (:auto :text :octets :urlencoded :json …) or media-type string.
     CONTENT-TYPE — response Content-Type (may be NIL).
+    :TEXT decodes with the charset of CONTENT-TYPE; UTF-8 when it has none or
+    names one that is not known.
     Extension types: REGISTER-DATA-CODEC or WITH-DATA-DESERIALIZER / *DATA-DESERIALIZERS*."))
 
 (defmethod encode-http-data (data (type (eql :auto)) content-type)
@@ -269,8 +278,15 @@ For shared names, the newest codec supporting the requested direction wins."
   (%body-as-octets body))
 
 (defmethod decode-http-data (body (type (eql :text)) content-type &key headers)
-  (declare (ignore content-type headers))
-  (%body-as-string body))
+  (declare (ignore headers))
+  (if (stringp body)
+      body
+      (let ((octets (%body-as-octets body)))
+        (handler-case
+            (encoding-protocol:decode-octets
+             octets :encoding (or (%content-type-charset content-type) :utf-8))
+          (encoding-protocol:encoding-unknown-encoding ()
+            (encoding-protocol:decode-octets octets :encoding :utf-8))))))
 
 (defmethod decode-http-data (body (type (eql :urlencoded)) content-type &key headers)
   (declare (ignore content-type headers))

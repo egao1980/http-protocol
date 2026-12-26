@@ -180,6 +180,16 @@ Never loads ASDF systems at request time: load the http-encoding-* backend
       (:string
        (format nil "~{~(~A~)~^,~}" codings)))))
 
+(defun accept-encoding-header-value (spec)
+  "Accept-Encoding value for SPEC, a request's :ACCEPT-ENCODING, or NIL to send
+   none. SPEC: NIL; :DEFAULT or T (DEFAULT-ACCEPT-ENCODING); a string, sent as
+   it is; a coding or a list of codings (keywords or names)."
+  (cond ((null spec) nil)
+        ((member spec '(:default t)) (default-accept-encoding))
+        ((stringp spec) spec)
+        (t (format nil "~{~(~A~)~^,~}"
+                   (mapcar #'normalize-content-coding (uiop:ensure-list spec))))))
+
 (defgeneric decode-content-coding (coding input &key)
   (:documentation
    "Decode HTTP Content-Encoding CODING over INPUT.

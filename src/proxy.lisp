@@ -269,7 +269,7 @@
 (defun host-bypassed-p (host no-proxy)
   "True if HOST matches NO-PROXY (string or list of globs/patterns).
 
-   Patterns (per entry): \"*\", hostname globs (*.corp), domain suffix,
+   Patterns (per entry): \"*\", globs (*.corp, 192.168.*), domain suffix,
    IP literal, or CIDR (10.0.0.0/8, fd00::/8). List form preferred."
   (when (and host no-proxy)
     (let ((host (strip-ipv6-brackets host))
@@ -278,9 +278,10 @@
         (some (lambda (pattern)
                 (and (plusp (length pattern))
                      (or (string= pattern "*")
-                         (if address
-                             (ip-matches-pattern-p address total-bits pattern)
-                             (hostname-matches-pattern-p host pattern)))))
+                         (cond ((not address) (hostname-matches-pattern-p host pattern))
+                               ((find-if (lambda (c) (find c "*?")) pattern)
+                                (hostname-glob-match-p host pattern))
+                               (t (ip-matches-pattern-p address total-bits pattern))))))
               patterns)))))
 
 (defun normalize-proxy (proxy)

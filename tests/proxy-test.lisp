@@ -87,6 +87,17 @@
     (ok (string= "http://proxy:8080"
                  (resolve-proxy cfg "http://example.com/")))))
 
+(deftest no-proxy-globs-match-ip-hosts
+  ;; the usual form in Windows ProxyOverride (#127)
+  (ok (host-bypassed-p "192.168.1.5" "192.168.*"))
+  (ok (host-bypassed-p "10.1.2.3" '("10.*")))
+  (ok (host-bypassed-p "10.1.2.3" '("10.1.2.?")))
+  (ok (host-bypassed-p "[fd00::1]" '("fd00:*")))
+  (ok (not (host-bypassed-p "11.1.2.3" "10.*")))
+  (ok (not (host-bypassed-p "110.1.2.3" "10.*")))
+  (ok (not (host-bypassed-p "10.1.2.30" "10.1.2.?")))
+  (ok (host-bypassed-p "10.1.2.3" (parse-windows-proxy-override "10.*;<local>"))))
+
 (deftest strip-ipv6-and-format-host-port
   (ok (string= "::1" (strip-ipv6-brackets "[::1]")))
   (ok (string= "[::1]:443" (format-host-port "::1" 443)))

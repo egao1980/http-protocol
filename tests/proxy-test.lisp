@@ -216,6 +216,49 @@
   (ok (string= "localhost,127.0.0.1,::1,.corp"
                (parse-windows-proxy-override "<local>;.corp"))))
 
+;;; #126
+(deftest parse-windows-proxy-server-socks
+  ;; as Python's getproxies_registry: socks= serves http and https without an
+  ;; entry of their own
+  (flet ((proxy (server url)
+           (resolve-proxy (make-http-proxy-config
+                           :system nil :use-system-proxy nil
+                           :proxy (parse-windows-proxy-server server))
+                          url)))
+    (ok (equal "socks5://h:1080" (proxy "socks=h:1080" "http://example.com/")))
+    (ok (equal "socks5://h:1080" (proxy "socks=h:1080" "https://example.com/")))
+    (ok (equal "http://a:1" (proxy "http=a:1;socks=h:1080" "http://example.com/")))
+    (ok (equal "socks5://h:1080"
+               (proxy "http=a:1;socks=h:1080" "https://example.com/")))
+    (ok (null (proxy "http=a:1" "https://example.com/")))))
+
+(defun %reg-output (name type value)
+  "What `reg query KEY /v NAME` prints."
+  (format nil "~@{~A~C~C~}"
+          "" #\Return #\Newline
+          "HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings"
+          #\Return #\Newline
+          (format nil "    ~A    ~A    ~A" name type value) #\Return #\Newline
+          "" #\Return #\Newline))
+
+(deftest parse-windows-reg-output-values
+  (flet ((parsed (name type value)
+           (multiple-value-list
+            (parse-windows-reg-output name (%reg-output name type value)))))
+    (ok (equal '(1 "REG_DWORD") (parsed "ProxyEnable" "REG_DWORD" "0x1")))
+    (ok (equal '(0 "REG_DWORD") (parsed "ProxyEnable" "REG_DWORD" "0x0")))
+    (ok (equal '(255 "REG_DWORD") (parsed "X" "REG_DWORD" "0xff")))
+    (ok (equal '(nil "REG_DWORD") (parsed "X" "REG_DWORD" "junk")))
+    (ok (equal '("http=a:1;https=b:2" "REG_SZ")
+               (parsed "ProxyServer" "REG_SZ" "http=a:1;https=b:2")))
+    (ok (equal '("a b;<local>" "REG_SZ")
+               (parsed "ProxyOverride" "REG_SZ" "a b;<local>"))))
+  ;; the name is compared whole, in any case
+  (ok (null (parse-windows-reg-output "Proxy" (%reg-output "ProxyEnable" "REG_DWORD" "0x1"))))
+  (ok (eql 1 (parse-windows-reg-output "proxyenable"
+                                       (%reg-output "ProxyEnable" "REG_DWORD" "0x1"))))
+  (ok (null (parse-windows-reg-output "ProxyEnable" ""))))
+
 (deftest proxy-next-hop-single
   "One proxy per request — PROXY-NEXT-HOP → (scheme . host)."
   (let ((cfg (make-http-proxy-config

@@ -13,23 +13,28 @@
 
 (defun parse-windows-proxy-server (value)
   "Parse IE ProxyServer REG_SZ → proxy alist.
-   Forms: host:port | http://host:port | http=h:p;https=h:p | socks=h:p"
-  (when (and value (plusp (length (string-trim '(#\Space #\Tab) value))))
-    (let* ((v (string-trim '(#\Space #\Tab) value))
-           (eq-p (find #\= v)))
-      (if (not eq-p)
-          (list (cons "*" (%ensure-proxy-url v)))
-          (loop for part in (uiop:split-string v :separator ";")
-                for s = (string-trim '(#\Space #\Tab) part)
-                for =pos = (position #\= s)
-                when (and =pos (plusp =pos))
-                  collect (let* ((scheme (string-downcase (subseq s 0 =pos)))
-                                 (target (string-trim '(#\Space #\Tab)
-                                                      (subseq s (1+ =pos)))))
-                            (cons (if (member scheme '("*" "all") :test #'string=)
-                                      "*"
-                                      scheme)
-                                  (%ensure-proxy-url target scheme))))))))
+   Forms: host:port | http://host:port | http=h:p;https=h:p | socks=h:p
+   A socks= entry also serves http and https when they have none."
+  (let ((v (string-trim '(#\Space #\Tab) (or value ""))))
+    (cond
+      ((string= v "") nil)
+      ((not (find #\= v)) (list (cons "*" (%ensure-proxy-url v))))
+      (t
+       (let* ((entries
+                (loop for part in (uiop:split-string v :separator ";")
+                      for s = (string-trim '(#\Space #\Tab) part)
+                      for =pos = (position #\= s)
+                      when (and =pos (plusp =pos))
+                        collect (let ((scheme (string-downcase (subseq s 0 =pos))))
+                                  (cons (if (string= scheme "all") "*" scheme)
+                                        (%ensure-proxy-url (subseq s (1+ =pos))
+                                                           scheme)))))
+              (socks (cdr (assoc "socks" entries :test #'string=))))
+         (append entries
+                 (when (and socks (not (assoc "*" entries :test #'string=)))
+                   (loop for scheme in '("http" "https")
+                         unless (assoc scheme entries :test #'string=)
+                           collect (cons scheme socks)))))))))
 
 (defun %ensure-proxy-url (target &optional scheme-hint)
   "Normalize host:port or URL → proxy URL string."
@@ -61,35 +66,42 @@
       (when expanded
         (format nil "~{~A~^,~}" expanded)))))
 
+(defun parse-windows-reg-output (name text)
+  "The value NAME in TEXT, the output of `reg query KEY /v NAME`.
+
+   → (values VALUE TYPE), or NIL when TEXT has no such value. TYPE is the
+   registry's (\"REG_SZ\"). A REG_DWORD, printed as 0x1, is an integer; any
+   other value a string."
+  (dolist (line (uiop:split-string text :separator '(#\Newline)) nil)
+    (let ((parts (remove "" (uiop:split-string
+                             (string-trim '(#\Return #\Space #\Tab) line))
+                         :test #'string=)))
+      (when (and (<= 3 (length parts)) (string-equal name (first parts)))
+        (let ((value (format nil "~{~A~^ ~}" (cddr parts)))
+              (type (second parts)))
+          (return
+           (values (if (string-equal type "REG_DWORD")
+                       (and (eql 2 (mismatch "0x" value :test #'char-equal))
+                            (parse-integer value :start 2 :radix 16
+                                                 :junk-allowed t))
+                       value)
+                   type)))))))
+
 (defun windows-reg-query (name &key (key +windows-inet-settings-key+))
-  "Return (values value type-string) for NAME under KEY, or NIL."
-  (unless (%windows-p)
-    (return-from windows-reg-query nil))
-  (let* ((out (nth-value 1 (process-protocol:run (list "reg" "query" key "/v" name)
-                                                :output :string :error-output nil)))
-         (line (find-if (lambda (l) (search name l :test #'char-equal))
-                        (uiop:split-string out :separator '(#\Newline))))
-         (parts (and line
-                     (remove ""
-                             (uiop:split-string
-                              (string-trim '(#\Return #\Space #\Tab) line))
-                             :test #'string=))))
-    (when (and parts (<= 3 (length parts)))
-      (values (format nil "~{~A~^ ~}" (cddr parts)) (second parts)))))
+  "PARSE-WINDOWS-REG-OUTPUT of NAME under KEY; NIL off Windows."
+  (when (%windows-p)
+    (parse-windows-reg-output
+     name
+     (nth-value 1 (process-protocol:run (list "reg" "query" key "/v" name)
+                                        :output :string :error-output nil)))))
 
 (defun windows-internet-settings ()
   "plist (:proxy-enable :proxy-server :proxy-override :auto-config-url)."
-  (flet ((dword (name)
-           (multiple-value-bind (v typ) (windows-reg-query name)
-             (declare (ignore typ))
-             (when v
-               (or (ignore-errors (parse-integer (string-trim '(#\Space) v)
-                                                 :junk-allowed t))
-                   0)))))
-    (list :proxy-enable (dword "ProxyEnable")
-          :proxy-server (nth-value 0 (windows-reg-query "ProxyServer"))
-          :proxy-override (nth-value 0 (windows-reg-query "ProxyOverride"))
-          :auto-config-url (nth-value 0 (windows-reg-query "AutoConfigURL")))))
+  (flet ((value (name) (nth-value 0 (windows-reg-query name))))
+    (list :proxy-enable (value "ProxyEnable")
+          :proxy-server (value "ProxyServer")
+          :proxy-override (value "ProxyOverride")
+          :auto-config-url (value "AutoConfigURL"))))
 
 (defmethod load-proxy-system-platform ((config http-proxy-config) &key)
   "Fill from registry only when env left slots empty. PAC → SYSTEM-AUTOMATIC-P."

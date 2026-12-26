@@ -331,7 +331,8 @@
            #:bad-request-body
            #:*max-chunk-line-octets*
            #:parse-request-target
-           #:parse-host-field))
+           #:parse-host-field
+           #:parse-windows-reg-output))
 
 (defpackage #:http
   (:use #:cl #:http-protocol)

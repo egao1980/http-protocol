@@ -334,7 +334,15 @@
            #:parse-host-field
            #:parse-windows-reg-output
            #:accept-encoding-header-value
-           #:call-with-retry))
+           #:call-with-retry
+           #:entity-tag
+           #:entity-tag-opaque
+           #:entity-tag-weak-p
+           #:parse-entity-tag
+           #:parse-entity-tags
+           #:entity-tag-match-p
+           #:parse-byte-ranges
+           #:resolve-byte-range))
 
 (defpackage #:http
   (:use #:cl #:http-protocol)

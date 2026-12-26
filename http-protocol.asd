@@ -1,5 +1,5 @@
 (defsystem "http-protocol"
-  :version "0.13.0"
+  :version "0.13.1"
   :description "CLOS HTTP client protocol for cl-stack (generics + Content-Encoding + facade)"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -44,8 +44,9 @@
 (defsystem "http-protocol/tests"
   :depends-on ("http-protocol" (:version "rove" "0.15.1")
                (:version "rove-fixtures" "0.1.2")
-               ;; live-decode-test: a real gzip decoder and the paced source
-               "http-encoding-chipz" "compression-protocol/testing"
+               ;; live-decode-test: the paced source. The tests with a real
+               ;; gzip decoder are in http-encoding-chipz.
+               "compression-protocol/testing"
                "babel")
   :pathname "tests"
   :serial t

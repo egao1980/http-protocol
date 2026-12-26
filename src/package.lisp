@@ -332,7 +332,8 @@
            #:*max-chunk-line-octets*
            #:parse-request-target
            #:parse-host-field
-           #:parse-windows-reg-output))
+           #:parse-windows-reg-output
+           #:accept-encoding-header-value))
 
 (defpackage #:http
   (:use #:cl #:http-protocol)

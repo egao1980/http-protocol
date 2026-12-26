@@ -131,7 +131,10 @@ For shared names, the newest codec supporting the requested direction wins."
     ((null body) #())
     ((typep body '(vector (unsigned-byte 8))) body)
     ((stringp body) (encoding-protocol:encode-to-octets body :encoding :utf-8))
-    ((streamp body) (slurp-octets body))
+    ((streamp body)
+     ;; Read whole, nothing is left in it: close it, or its connection stays out.
+     (unwind-protect (slurp-octets body)
+       (close body)))
     ((http-file-p body) (%body-as-octets (http-file-content body)))
     (t (error 'http-protocol-error
               :message (format nil "cannot decode body of type ~S" (type-of body))))))
@@ -320,7 +323,7 @@ For shared names, the newest codec supporting the requested direction wins."
 (defun response-data (response &optional (type :auto) &rest keys)
   "Deserialize RESPONSE body via DECODE-HTTP-DATA.
    TYPE defaults to :auto (from Content-Type). KEYS are keyword arguments
-   :CONTENT-TYPE and :HEADERS."
+   :CONTENT-TYPE and :HEADERS. A streamed body is read to its end and closed."
   (check-type response http-response)
   (destructuring-bind (&key content-type headers) keys
     (decode-http-data (response-body response)

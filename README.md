@@ -111,6 +111,8 @@ there replaces the client's for the request.
 `(response-data response)` of a `text/*` body, or with `:text`, decodes with the
 charset of Content-Type (0.14.0, #129): UTF-8 without one or with an unknown
 name. Octets that do not decode signal `encoding-transcode-error`.
+A streamed body (`:want-stream t`) is read to its end and closed, for every type
+(0.15.1, #132).
 
 ## Multipart
 

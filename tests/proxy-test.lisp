@@ -375,3 +375,19 @@
                                      "PAC"))
     (ok (string= "PAC" (proxy-config-script-text cfg)))
     (ok (null (proxy-config-proxy cfg)))))
+
+(defclass %pac-config (http-proxy-config) ())
+
+(defmethod evaluate-proxy-script ((config %pac-config) uri &key script)
+  (declare (ignore uri))
+  (and (equal script "PAC") "http://pac:1"))
+
+(deftest proxy-script-text-alone-is-evaluated
+  ;; #128
+  (flet ((config (class)
+           (configure-proxy-script (make-instance class :use-system-proxy nil)
+                                   :text "PAC")))
+    (ok (equal "http://pac:1" (resolve-proxy (config '%pac-config) "http://e.com/")))
+    ;; no evaluator: said, not skipped
+    (ok (signals (resolve-proxy (config 'http-proxy-config) "http://e.com/")
+                 'unsupported-operation))))

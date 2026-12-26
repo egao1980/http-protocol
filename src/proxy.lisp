@@ -459,8 +459,7 @@
         (return-from resolve-proxy nil))
       (or (select-proxy (quri:uri-scheme u) host
                        (normalize-proxy (proxy-config-proxy config)))
-          (when (and (proxy-config-script-text config)
-                     (proxy-config-script-url config))
+          (when (proxy-config-script-text config)
             (evaluate-proxy-script config u
                                    :script (proxy-config-script-text config)))
           (when (proxy-config-use-system-proxy config)

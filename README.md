@@ -76,6 +76,42 @@ Missing or malformed values, including signed numbers and values such as
 too large for a double float. Set `:respect-retry-after nil` on
 `http-protocol:make-http-retry` to always use the policy delay.
 
+## Retry loop for backends
+
+`(call-with-retry request client thunk &key (sleep #'sleep))` (0.14.0, #120)
+runs THUNK, one attempt that returns the response, under the request's or
+client's `:retry` policy. Every backend's `send` uses it, so `:retry` means the
+same everywhere.
+
+```lisp
+(http-protocol:call-with-retry request client
+                               (lambda () (send-once request)))
+```
+
+- A retryable status closes a streamed body, waits `retry-delay-seconds`
+  (Retry-After included) and tries again. An `http-error` is tried again when
+  `retry-should-retry-p` says so.
+- Tries used up: the last response, or the last condition. A condition that is
+  not retried reaches the caller's handlers with THUNK's restarts in place.
+- A request whose body is a stream is tried once: the first attempt read it.
+
+`(accept-encoding-header-value spec)` (#121) turns a request's
+`:accept-encoding` (`:default`, T, NIL, a string, a coding or a list) into the
+header value.
+
+## Cookies
+
+A client's jar keeps what the server sets. Request `:cookies` as an alist go
+out with that request (and its redirects) only (0.14.0, #125): they win over a
+client cookie of the same name and never enter the client's jar. A `cookie-jar`
+there replaces the client's for the request.
+
+## Text bodies
+
+`(response-data response)` of a `text/*` body, or with `:text`, decodes with the
+charset of Content-Type (0.14.0, #129): UTF-8 without one or with an unknown
+name. Octets that do not decode signal `encoding-transcode-error`.
+
 ## Multipart
 
 `:files` / `:form-data` content is a binary input stream, a string (sent as
@@ -317,6 +353,24 @@ Tests: `tests/wire-test.lisp`.
 - HOST keeps the brackets of an IPv6 literal; PORT is NIL when missing or empty
   (`host:`). An empty field gives NIL, NIL. Anything else is `bad-header-field`
   (400).
+
+## Conditional and range requests, server side (0.14.0, #116)
+
+RFC 9110 §8.8.3, §13.1, §14.1.2.
+
+```lisp
+(http-protocol:parse-entity-tags "\"a\", W/\"b\"")   ; => two ENTITY-TAGs; "*" => :ANY
+(http-protocol:entity-tag-match-p "\"b\"" tags :weak t) ; If-None-Match => T
+(http-protocol:entity-tag-match-p "\"b\"" tags)         ; If-Match, strong => NIL
+(http-protocol:parse-byte-ranges "bytes=0-499, -500")   ; => ((0 . 499) (:SUFFIX . 500))
+(http-protocol:resolve-byte-range '(:suffix . 500) 10000) ; => 9500 9999
+```
+
+- `parse-entity-tag` reads one tag, NIL when it is none: an If-Range value is
+  then a date (`datetime-protocol:parse-http-date`).
+- Malformed entity-tags are dropped from the list. A Range with another unit or
+  any malformed range is NIL: ignore the field.
+- `resolve-byte-range` gives inclusive positions, or `:unsatisfiable` (416).
 
 **Brief:** [cl-stack `docs/capabilities/http-protocol.md`](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/http-protocol.md)
 

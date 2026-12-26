@@ -73,6 +73,14 @@
       (ok (signals (%text-of "text/plain; charset=x-nope" latin1)
                    'encoding-protocol:encoding-transcode-error)))))
 
+(deftest response-data-closes-a-streamed-body
+  (dolist (type '(:text :octets))
+    (let ((body (make-octet-input-stream
+                 (encoding-protocol:encode-to-octets "wörk" :encoding :utf-8))))
+      (ok (= (if (eq type :text) 4 5)
+             (length (%text-of "application/json" body type))))
+      (ng (open-stream-p body) "closed after it was read"))))
+
 (deftest response-data-keeps-positional-type-and-keywords
   (let ((res (make-instance 'http-response
                             :status 200

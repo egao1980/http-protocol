@@ -335,6 +335,7 @@
            #:parse-windows-reg-output
            #:accept-encoding-header-value
            #:call-with-retry
+           #:*http-telemetry*
            #:entity-tag
            #:entity-tag-opaque
            #:entity-tag-weak-p

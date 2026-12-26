@@ -1,5 +1,5 @@
 (defsystem "http-protocol"
-  :version "0.14.0"
+  :version "0.15.0"
   :description "CLOS HTTP client protocol for cl-stack (generics + Content-Encoding + facade)"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -9,7 +9,9 @@
                (:version "mime-protocol" "0.6.0")
                (:version "secrets-protocol" "0.1.3")
                (:version "process-protocol" "0.5.0") (:version "process-backend-uiop" "0.3.5")
-               (:version "concurrency-protocol" "0.1.0"))
+               (:version "concurrency-protocol" "0.1.0")
+               (:version "telemetry-protocol" "0.5.1")
+               (:version "log-protocol" "0.3.0"))
   :serial t
   :pathname "src"
   :components ((:file "package")
@@ -39,6 +41,7 @@
                (:file "multipart")
                (:file "auth")
                (:file "cookies")
+               (:file "telemetry")
                (:file "protocol")
                (:file "facade"))
   :in-order-to ((test-op (test-op "http-protocol/tests"))))
@@ -78,7 +81,8 @@
                (:file "cancel-token-test")
                (:file "wire-test")
                (:file "request-target-test")
-               (:file "conditional-test"))
+               (:file "conditional-test")
+               (:file "telemetry-test"))
   :perform (test-op (o c)
                     (unless (symbol-call :rove :run c)
                       (error "tests failed for ~A" (component-name c)))))

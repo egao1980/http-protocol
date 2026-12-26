@@ -158,7 +158,9 @@
         and the request fails with the token's reason. Only a backend with
         BACKEND-SUPPORTS-CANCEL-TOKEN-P takes one.")
    (extras :initarg :extras :accessor http-request-extras :initform nil
-           :documentation "Plist of backend-specific overrides.")))
+           :documentation "Plist of backend-specific overrides.")
+   (exchange :initform nil :accessor %request-exchange
+             :documentation "Internal: the open telemetry exchange, or :OFF.")))
 
 (defun http-request-p (x) (typep x 'http-request))
 

@@ -146,7 +146,7 @@ ignored. Default: NIL.")
         (method (http-request-method request))
         (one-shot-p (%one-shot-body-p request)))
     (loop for attempt from 1
-          do (let ((response nil))
+          do (let ((response nil) (failure nil))
                (block attempt
                  (handler-bind
                      ((http-error
@@ -154,6 +154,7 @@ ignored. Default: NIL.")
                           (when (and (not one-shot-p)
                                      (retry-should-retry-p retry attempt method
                                                            :condition c))
+                            (setf failure c)
                             (return-from attempt)))))
                    (let ((values (multiple-value-list (funcall thunk))))
                      (setf response (first values))
@@ -163,6 +164,7 @@ ignored. Default: NIL.")
                                      :status (response-status response)
                                      :response response)))
                        (return-from call-with-retry (values-list values))))))
+               (%note-retry request attempt response failure)
                (when (and response (streamp (response-body response)))
                  (ignore-errors (close (response-body response) :abort t)))
                (funcall sleep (retry-delay-seconds retry attempt
@@ -193,11 +195,26 @@ ignored. Default: NIL.")
                :requested pref
                :negotiated nil
                :message (format nil "backend ~A does not support ~A"
-                                (backend-name backend) pref)))))
+                                (backend-name backend) pref))))
+    (%note-request-start request))
   (:method ((backend http-backend) client request &key)
     (declare (ignore client request))
     (error 'unsupported-operation :operation 'send
            :message (format nil "backend ~A does not implement SEND" (backend-name backend)))))
+
+(defmethod send :around ((backend http-backend) client request &key)
+  (declare (ignore client))
+  (let* ((exchange (%open-exchange request))
+         (span (and exchange (%exchange-span exchange)))
+         (stack-telemetry:*current-span* (or span stack-telemetry:*current-span*))
+         (stack-telemetry:*current-trace-id*
+           (if span
+               (stack-telemetry:telemetry-span-trace-id span)
+               stack-telemetry:*current-trace-id*)))
+    (%call-in-exchange request exchange #'call-next-method
+                       (lambda (response)
+                         (when exchange
+                           (%end-exchange exchange response nil))))))
 
 (defgeneric send-async (backend client request &key callback error-callback)
   (:documentation
@@ -229,11 +246,33 @@ ignored. Default: NIL.")
                :requested pref
                :negotiated nil
                :message (format nil "backend ~A does not support ~A"
-                                (backend-name backend) pref)))))
+                                (backend-name backend) pref))))
+    (%note-request-start request))
   (:method ((backend http-backend) client request &key callback error-callback)
     (declare (ignore client request callback error-callback))
     (error 'unsupported-operation :operation 'send-async
            :message (format nil "backend ~A does not implement SEND-ASYNC" (backend-name backend)))))
+
+(defmethod send-async :around ((backend http-backend) client request
+                               &rest args &key callback error-callback)
+  ;; The callbacks end the exchange.
+  (let ((exchange (%open-exchange request)))
+    (%call-in-exchange
+     request exchange
+     (if exchange
+         (lambda ()
+           (apply #'call-next-method backend client request
+                  :callback (lambda (response)
+                              (%end-exchange exchange response nil)
+                              (when callback (funcall callback response)))
+                  :error-callback (lambda (condition)
+                                    (%end-exchange exchange nil condition)
+                                    (if error-callback
+                                        (funcall error-callback condition)
+                                        (error condition)))
+                  args))
+         #'call-next-method)
+     #'identity)))
 
 (defgeneric cancel-request (backend handle)
   (:documentation "Cancel an in-flight SEND-ASYNC handle.")

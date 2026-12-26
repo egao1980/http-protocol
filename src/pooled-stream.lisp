@@ -41,12 +41,15 @@
         (key (pooled-stream-pool-key stream))
         (conn (pooled-stream-connection stream))
         (src (pooled-stream-source stream)))
-    (ignore-errors (close src :abort abort))
+    (%logging-errors (:debug "http connection: closing the body stream failed")
+                     (close src :abort abort))
     (cond
       ((or abort (null pool) (null conn) (pooled-stream-discard-p stream))
-       (ignore-errors (pool-discard pool conn))
+       (%logging-errors (:debug "http connection: discard failed")
+                        (pool-discard pool conn))
        (when (pooled-stream-on-evict stream)
-         (ignore-errors (funcall (pooled-stream-on-evict stream) conn))))
+         (%logging-errors (:debug "http connection: :on-evict callback failed")
+                          (funcall (pooled-stream-on-evict stream) conn))))
       (t
        (pool-release pool key conn :on-evict (pooled-stream-on-evict stream))))
     (setf (pooled-stream-connection stream) nil

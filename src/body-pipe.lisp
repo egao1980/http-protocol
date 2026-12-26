@@ -35,10 +35,20 @@
     (or (body-pipe-chunks s)
         (not (body-pipe-write-open-p s)))))
 
+(defmacro %logging-errors ((level what) &body body)
+  "BODY, or NIL when it signals an error: one log line, no condition text."
+  (let ((c (gensym "C")))
+    `(handler-case (progn ,@body)
+       (error (,c)
+         (,(ecase level (:debug 'stack-log:log-debug) (:warn 'stack-log:log-warn))
+          ,what :error (string-downcase (princ-to-string (type-of ,c))))
+         nil))))
+
 (defun %body-pipe-signal (s)
   (let ((fn (body-pipe-on-data s)))
     (when fn
-      (ignore-errors (funcall fn)))))
+      (%logging-errors (:warn "http body: :on-data callback failed")
+                       (funcall fn)))))
 
 (defun write-body-pipe (s octets &key (start 0) (end (length octets)))
   "Append OCTETS[START:END]. Signals if the write side is closed."

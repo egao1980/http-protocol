@@ -374,6 +374,22 @@ RFC 9110 §8.8.3, §13.1, §14.1.2.
 
 **Brief:** [cl-stack `docs/capabilities/http-protocol.md`](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/http-protocol.md)
 
+## Spans and log lines (0.15.0, #122)
+
+`send` and `send-async` record one client span and a few log lines per request, whatever the backend. Without a telemetry backend (`telemetry-protocol`'s default is a no-op) there is no span.
+
+- Span: named after the method, `:kind :client`, child of the caller's current span. Attributes: `http.request.method`, `url.scheme`, `server.address`, `server.port`, `http.response.status_code`, `error.type`. A status of 400 and up, or a condition, gives status `:error`.
+- A streamed response: the span ends at the headers.
+- Retries: an `http.retry` event on the span. A backend whose `send` runs on `send-async` also gets a child span per attempt.
+- Log (`log-protocol`): request, response and retry at `:debug`; a failed request at `:warn`, with the condition's type.
+- Never recorded: headers, userinfo, path, query string, condition text.
+
+```lisp
+;; an exporter that sends its data over http-protocol must not trace itself
+(let ((http-protocol:*http-telemetry* nil))
+  (http:post "https://collector.example/v1/traces" :content payload))
+```
+
 ## Tracking
 
 [cl-stack#30](https://github.com/egao1980/cl-stack/issues/30) · [#47](https://github.com/egao1980/cl-stack/issues/47)

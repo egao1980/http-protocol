@@ -296,6 +296,28 @@ per character.
 
 Tests: `tests/wire-test.lisp`.
 
+## Request-target and Host, server side (0.14.0, #117)
+
+`parse-request-target (string)` → `(values form path query authority)`
+(RFC 9112 §3.2); `parse-host-field (string)` → `(values host port)`
+(RFC 9110 §7.2), for a Host field or an HTTP/2 `:authority`.
+
+```lisp
+(http-protocol:parse-request-target "/a%20b?q=1")        ; => :ORIGIN "/a%20b" "q=1" NIL
+(http-protocol:parse-request-target "http://h:80/a")     ; => :ABSOLUTE "/a" NIL "h:80"
+(http-protocol:parse-request-target "example.com:443")   ; => :AUTHORITY NIL NIL "example.com:443"
+(http-protocol:parse-request-target "*")                 ; => :ASTERISK NIL NIL NIL
+(http-protocol:parse-host-field "[::1]:8080")            ; => "[::1]" 8080
+```
+
+- Raw strings, nothing is decoded. QUERY is NIL without a `?`, `""` after a
+  bare one. An absolute-form without a path has path `/`.
+- Refused with `bad-request-line` (400): a fragment, an octet outside
+  0x21–0x7E, userinfo, an empty or bad host, an authority-form without a port.
+- HOST keeps the brackets of an IPv6 literal; PORT is NIL when missing or empty
+  (`host:`). An empty field gives NIL, NIL. Anything else is `bad-header-field`
+  (400).
+
 **Brief:** [cl-stack `docs/capabilities/http-protocol.md`](https://github.com/egao1980/cl-stack/blob/main/docs/capabilities/http-protocol.md)
 
 ## Tracking

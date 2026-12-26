@@ -108,9 +108,20 @@
         (format nil "[~A]:~A" host port)
         (format nil "~A:~A" host port))))
 
+(defun %ipv4-tail-as-hextets (string)
+  "\"::ffff:1.2.3.4\" → \"::ffff:102:304\" (RFC 4291 2.2 form 3); else STRING."
+  (let ((colon (position #\: string :from-end t)))
+    (multiple-value-bind (address bits)
+        (and colon (find #\. string :start colon)
+             (parse-ip-address (subseq string (1+ colon))))
+      (if (eql bits 32)
+          (format nil "~A~(~X:~X~)" (subseq string 0 (1+ colon))
+                  (ldb (byte 16 16) address) (ldb (byte 16 0) address))
+          string))))
+
 (defun %parse-ipv6-bytes (string)
   "Expand IPv6 literal → 16-byte vector, or NIL."
-  (let* ((s (strip-ipv6-brackets string))
+  (let* ((s (%ipv4-tail-as-hextets (strip-ipv6-brackets string)))
          (dbl (search "::" s)))
     (labels ((hextets (part)
                (if (zerop (length part))

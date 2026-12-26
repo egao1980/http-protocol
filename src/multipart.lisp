@@ -325,15 +325,42 @@
         (return :eof)
         (%multipart-advance s))))
 
+(defun %multipart-copy-buf (s seq start end)
+  "Copy pending header / CRLF / closing octets of S into SEQ. → the count, 0
+   when there are none."
+  (let* ((buf (multipart-buf s))
+         (pos (multipart-buf-pos s))
+         (n (min (- end start) (- (length buf) pos))))
+    (when (plusp n)
+      (replace seq buf :start1 start :start2 pos :end2 (+ pos n))
+      (incf (multipart-buf-pos s) n))
+    n))
+
 (defmethod trivial-gray-streams:stream-read-sequence
     ((s multipart-form-stream) seq start end &key)
-  (let ((pos start))
-    (loop while (< pos end)
-          do (let ((b (trivial-gray-streams:stream-read-byte s)))
-               (when (eq b :eof) (return))
-               (setf (aref seq pos) b)
-               (incf pos)))
-    pos))
+  (loop with pos = start
+        until (or (>= pos end) (eq (multipart-phase s) :done))
+        do (let ((n (if (eq (multipart-phase s) :body)
+                        (- (read-sequence seq (multipart-body-stream s)
+                                          :start pos :end end)
+                           pos)
+                        (%multipart-copy-buf s seq pos end))))
+             (if (zerop n)
+                 (%multipart-advance s)
+                 (incf pos n)))
+        finally (return pos)))
+
+;; What the buffered wrapper of MAKE-MULTIPART-BODY reads through: a part
+;; still being written is passed on as it comes.
+(defmethod stream-read-available ((s multipart-form-stream) buffer)
+  (loop until (eq (multipart-phase s) :done)
+        do (let ((n (if (eq (multipart-phase s) :body)
+                        (stream-read-available (multipart-body-stream s) buffer)
+                        (%multipart-copy-buf s buffer 0 (length buffer)))))
+             (if (zerop n)
+                 (%multipart-advance s)
+                 (return n)))
+        finally (return 0)))
 
 (defmethod close ((s multipart-form-stream) &key abort)
   (declare (ignore abort))

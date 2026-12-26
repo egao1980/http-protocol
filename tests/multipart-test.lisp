@@ -376,3 +376,39 @@
     (ok (http-file-p file))
     (ok (typep (http-file-content file) '(vector (unsigned-byte 8))))
     (ok (zerop (length (http-file-content file))))))
+
+;;; READ-SEQUENCE and READ-BYTE give the same octets (#123).
+
+(defun %multipart-read (buffer-size &key buffered)
+  "Body of several parts, read BUFFER-SIZE octets at a time; 0: by READ-BYTE.
+   BUFFERED: through the wrapper a backend gets."
+  (let* ((big (make-array 70000 :element-type '(unsigned-byte 8)))
+         (wrapper (make-multipart-body
+                   '(("a" . "1") ("empty" . ""))
+                   (list (cons "big" (make-http-file
+                                      (make-octet-input-stream
+                                       (map-into big (let ((i 0)) (lambda () (mod (incf i) 251)))))
+                                      :filename "b"))
+                         (cons "none" (make-http-file (coerce-to-octets "") :filename "n"))
+                         (cons "last" (make-http-file (coerce-to-octets "xyz") :filename "l")))
+                   :boundary "b0undary"))
+         (body (if buffered wrapper (buffered-stream-source wrapper)))
+         (out (make-array 0 :element-type '(unsigned-byte 8) :adjustable t :fill-pointer 0)))
+    (if (zerop buffer-size)
+        (loop for b = (read-byte body nil) while b do (vector-push-extend b out))
+        (loop with buf = (make-array (+ 2 buffer-size) :element-type '(unsigned-byte 8)
+                                                       :initial-element 255)
+              for end = (read-sequence buf body :start 1 :end (1+ buffer-size))
+              do (loop for i from 1 below end do (vector-push-extend (aref buf i) out))
+                 ;; nothing outside START / END is touched
+                 (assert (= 255 (aref buf 0) (aref buf (1+ buffer-size))))
+              while (= end (1+ buffer-size))))
+    out))
+
+(deftest multipart-read-sequence-matches-read-byte
+  (let ((expected (%multipart-read 0)))
+    (ok (< 70000 (length expected)))
+    (dolist (size '(1 7 65536 200000))
+      (ok (equalp expected (%multipart-read size)) (princ-to-string size))
+      (ok (equalp expected (%multipart-read size :buffered t))
+          (format nil "~D, buffered" size)))))

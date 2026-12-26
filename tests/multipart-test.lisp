@@ -1,5 +1,10 @@
 (in-package #:http-protocol/tests)
 
+(defun %prepared-length (&rest request-args)
+  "Content-Length PREPARE-REQUEST-BODY gives for a request of REQUEST-ARGS."
+  (nth-value 2 (prepare-request-body
+                (apply #'make-http-request :url "http://x" request-args))))
+
 (deftest http-file-roundtrip-multipart
   "Multiple http-file parts streamed into one multipart body."
   (let* ((f1 (make-http-file (make-octet-input-stream (coerce-to-octets "one"))
@@ -87,6 +92,34 @@
         (declare (ignore extra clen))
         (ok (streamp wire))
         (ok (equalp (coerce-to-octets "abc") (slurp-octets wire)))))))
+
+;;; Content-Length counts the encoded body (#124).
+
+(defmethod encode-content-coding ((coding (eql :x-three)) input
+                                  &key &allow-other-keys)
+  (declare (ignore input))
+  (coerce-to-octets "abc"))
+
+(defmethod encode-content-coding ((coding (eql :x-stream)) input
+                                  &key &allow-other-keys)
+  (declare (ignore input))
+  (make-octet-input-stream (coerce-to-octets "abc")))
+
+(deftest prepared-content-length-of-an-encoded-body
+  (flet ((file ()
+           (make-http-file "hello hello hello" :content-length 17)))
+    (ok (eql 17 (%prepared-length :data "hello hello hello" :data-type :text)))
+    (ok (eql 3 (%prepared-length :data "hello hello hello" :data-type :text
+                                 :content-encoding :x-three)))
+    (ok (null (%prepared-length :data "hello hello hello" :data-type :text
+                                :content-encoding :x-stream)))
+    (ok (eql 17 (%prepared-length :content (file))))
+    (ok (eql 3 (%prepared-length :content (file) :content-encoding :x-three)))
+    (ok (null (%prepared-length :content (file) :content-encoding :x-stream)))
+    ;; a stream sent as it is keeps the declared length
+    (with-open-stream (in (make-octet-input-stream (coerce-to-octets "abc")))
+      (ok (eql 3 (%prepared-length
+                  :content (make-http-file in :content-length 3)))))))
 
 ;;; http-protocol#44: name / filename cannot inject; lengths are octets.
 

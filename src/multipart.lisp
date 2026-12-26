@@ -376,6 +376,12 @@
          (clen (multipart-content-length parts boundary)))
     (values stream ct clen boundary)))
 
+(defun %wire-content-length (wire &optional coding declared)
+  "Octets of WIRE, or NIL when not known. DECLARED is the length before CODING,
+   so it counts only without one (#124)."
+  (cond ((vectorp wire) (length wire))
+        ((null coding) declared)))
+
 (defun prepare-request-body (request &key (buffer-size *http-stream-buffer-size*))
   "Resolve CONTENT / DATA / FORM-DATA / FILES → wire body for a backend.
 
@@ -416,7 +422,7 @@
            (let ((extra (list (cons "content-type"
                                     "application/x-www-form-urlencoded"))))
              (when ce (setf extra (acons "content-encoding" ce extra)))
-             (values wire extra (when (vectorp wire) (length wire)))))))
+             (values wire extra (%wire-content-length wire))))))
       (data
        (multiple-value-bind (wire ct clen)
            (encode-http-data data
@@ -427,7 +433,7 @@
            (let ((extra (when ct (list (cons "content-type" ct)))))
              (when ce (setf extra (acons "content-encoding" ce extra)))
              (values wire* extra
-                     (or clen (when (vectorp wire*) (length wire*))))))))
+                     (%wire-content-length wire* ce clen))))))
       ((http-file-p content)
        (multiple-value-bind (wire ce)
            (prepare-request-content content :coding coding)
@@ -436,10 +442,10 @@
                (clen (http-file-content-length content)))
            (when ct
              (setf extra (acons "content-type" ct extra)))
-           (values wire extra (or clen (when (vectorp wire) (length wire)))))))
+           (values wire extra (%wire-content-length wire ce clen)))))
       (t
        (multiple-value-bind (wire ce)
            (prepare-request-content content :coding coding)
          (values wire
                  (when ce (list (cons "content-encoding" ce)))
-                 (when (vectorp wire) (length wire))))))))
+                 (%wire-content-length wire)))))))

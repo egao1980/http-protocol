@@ -333,7 +333,8 @@
            #:parse-request-target
            #:parse-host-field
            #:parse-windows-reg-output
-           #:accept-encoding-header-value))
+           #:accept-encoding-header-value
+           #:call-with-retry))
 
 (defpackage #:http
   (:use #:cl #:http-protocol)

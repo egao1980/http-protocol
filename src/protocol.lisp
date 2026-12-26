@@ -121,6 +121,53 @@ ignored. Default: NIL.")
                                   :message (format nil "backend ~A does not take a cancel token"
                                                    (backend-name backend)))))
 
+(defun %one-shot-body-p (request)
+  "T when REQUEST's body is read from a stream, so it can be sent once."
+  (flet ((one-shot-p (content)
+           (streamp (if (http-file-p content) (http-file-content content) content))))
+    (or (one-shot-p (http-request-content request))
+        (and (http-request-files request)
+             (some (lambda (part) (one-shot-p (getf part :content)))
+                   (build-multipart-parts nil (http-request-files request)))))))
+
+(defun call-with-retry (request client thunk &key (sleep #'sleep))
+  "Call THUNK, one attempt at REQUEST → an HTTP-RESPONSE (further values are
+   passed through), under the retry policy of REQUEST or CLIENT
+   (EFFECTIVE-RETRY). What every backend's SEND uses.
+
+   RETRY-SHOULD-RETRY-P decides on a response's status and on an HTTP-ERROR
+   THUNK signals. For another attempt a streamed response body is closed, and
+   SLEEP is called with RETRY-DELAY-SECONDS (Retry-After when the policy
+   respects it). Otherwise the response is returned, or the condition goes on
+   to the caller's handlers with THUNK's restarts still there.
+
+   A request whose body is a stream is tried once: the first attempt read it."
+  (let ((retry (effective-retry request client))
+        (method (http-request-method request))
+        (one-shot-p (%one-shot-body-p request)))
+    (loop for attempt from 1
+          do (let ((response nil))
+               (block attempt
+                 (handler-bind
+                     ((http-error
+                        (lambda (c)
+                          (when (and (not one-shot-p)
+                                     (retry-should-retry-p retry attempt method
+                                                           :condition c))
+                            (return-from attempt)))))
+                   (let ((values (multiple-value-list (funcall thunk))))
+                     (setf response (first values))
+                     (when (or one-shot-p
+                               (not (retry-should-retry-p
+                                     retry attempt method
+                                     :status (response-status response)
+                                     :response response)))
+                       (return-from call-with-retry (values-list values))))))
+               (when (and response (streamp (response-body response)))
+                 (ignore-errors (close (response-body response) :abort t)))
+               (funcall sleep (retry-delay-seconds retry attempt
+                                                   :response response))))))
+
 (defgeneric send (backend client request &key)
   (:documentation
    "Perform REQUEST on CLIENT via BACKEND. Blocking → HTTP-RESPONSE.

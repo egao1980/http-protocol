@@ -29,18 +29,6 @@
   "The plain value of X: the wrapped string for a SECRET, X itself otherwise."
   (if (secret-p x) (%secret-value x) x))
 
-(defparameter *secret-header-names*
-  '("authorization" "proxy-authorization" "cookie" "set-cookie"
-    "x-api-key" "api-key" "x-auth-token" "x-goog-api-key")
-  "Lowercase header names whose values are credentials.
-   PROTECT-HEADERS wraps them; REDACT-HEADERS hides them.")
-
-(defun secret-header-name-p (name)
-  "T when header NAME (string or symbol) carries a credential."
-  (and name
-       (member (string name) *secret-header-names* :test #'string-equal)
-       t))
-
 (defun %map-headers (fn headers)
   "Copy HEADERS (alist, plist, or EQUAL hash-table) with each value V of NAME
    replaced by (FUNCALL FN NAME V)."
@@ -61,19 +49,21 @@
              headers))))
 
 (defun protect-headers (headers)
-  "Copy of HEADERS with each credential header's value wrapped in a SECRET.
-   Accepts an alist, plist, or hash-table; other values are kept as they are."
+  "Copy of HEADERS with each credential header's value wrapped in a SECRET: those
+   whose name is a REDACTION-PROTOCOL:SECRET-KEY-P, such as Authorization, Cookie
+   and X-Api-Key. Accepts an alist, plist, or hash-table; other values are kept
+   as they are."
   (%map-headers (lambda (name value)
-                  (if (and (stringp value) (secret-header-name-p name))
+                  (if (and (stringp value) (redaction-protocol:secret-key-p name))
                       (make-secret value)
                       value))
                 headers))
 
-(defun redact-headers (headers &key (placeholder "[redacted]"))
+(defun redact-headers (headers &key (placeholder redaction-protocol:+redacted+))
   "Copy of HEADERS for display: credential header values and SECRETs become
    PLACEHOLDER. Accepts an alist, plist, or hash-table."
   (%map-headers (lambda (name value)
-                  (if (or (secret-p value) (secret-header-name-p name))
+                  (if (or (secret-p value) (redaction-protocol:secret-key-p name))
                       placeholder
                       value))
                 headers))

@@ -69,6 +69,86 @@
   (loop for (k v) on (stack-telemetry:telemetry-span-attributes span) by #'cddr
         when (string-equal k key) return v))
 
+;;; Trace context to the server (#135)
+
+(defclass %dropping-backend (%traced-backend) ())
+
+(defmethod backend-drops-trace-context-p ((backend %dropping-backend)) t)
+
+(defun %sent-trace-headers (function request-keys client-keys
+                            &key (backend '%dropping-backend) (sends 1))
+  "The trace headers of the last of SENDS sends of one request, and its span."
+  (let* ((backend (make-instance backend :answers (make-list sends :initial-element 200)))
+         (client (apply #'make-http-client backend client-keys))
+         (request (apply #'make-http-request :url "https://api.example.com/x" request-keys))
+         (recorder (stack-telemetry:make-recording-telemetry-backend)))
+    (let ((stack-telemetry:*telemetry-backend* recorder))
+      (stack-telemetry:with-telemetry-attributes ("tenant" "7" "user" "ann")
+        (loop repeat sends
+              do (if (eq function 'send-async)
+                     (send-async backend client request :callback #'identity)
+                     (send backend client request)))))
+    (values (remove-if-not (lambda (header)
+                             (member (car header) +trace-header-names+ :test #'string-equal))
+                           (http-request-headers request))
+            (first (sort (copy-list (stack-telemetry:recorded-spans recorder)) #'>
+                         :key #'stack-telemetry:telemetry-span-start-internal)))))
+
+(deftest-parametrize trace-context-only-where-allowed
+    ((request client sent-p)
+     ('() '() nil)
+     ('() '(:trace-context t) t)
+     ('(:trace-context t) '() t)
+     ('(:trace-context nil) '(:trace-context t) nil)
+     ('() '(:trace-context ("API.example.com")) t)
+     ('() '(:trace-context ("example.com")) nil)
+     ('() '(:trace-baggage ("tenant")) nil))
+  (dolist (function '(send send-async))
+    (multiple-value-bind (headers span) (%sent-trace-headers function request client)
+      (ok (equal (and sent-p
+                      (list (cons "traceparent"
+                                  (format nil "00-~A-~A-01"
+                                          (stack-telemetry:telemetry-span-trace-id span)
+                                          (stack-telemetry:telemetry-span-id span)))))
+                 headers)
+          (format nil "~A: ~S" function headers)))))
+
+(deftest-parametrize trace-baggage-only-by-name
+    ((request client baggage)
+     ('() '(:trace-context t) nil)
+     ('() '(:trace-context t :trace-baggage ("tenant")) "tenant=7")
+     ('(:trace-baggage nil) '(:trace-context t :trace-baggage ("tenant")) nil)
+     ('(:trace-baggage ("user")) '(:trace-context t :trace-baggage ("tenant")) "user=ann"))
+  (ok (equal baggage (cdr (assoc "baggage" (%sent-trace-headers 'send request client)
+                                 :test #'equal)))))
+
+(deftest trace-context-keeps-the-callers-header
+  (ok (equal '(("Traceparent" . "mine"))
+             (%sent-trace-headers 'send '(:headers (("Traceparent" . "mine")))
+                                  '(:trace-context t)))))
+
+(deftest a-request-sent-again-has-the-new-span
+  (multiple-value-bind (headers span)
+      (%sent-trace-headers 'send '() '(:trace-context t) :sends 2)
+    (ok (= 1 (length headers)))
+    (ok (search (stack-telemetry:telemetry-span-id span) (cdr (first headers))))))
+
+(deftest trace-context-and-redirects
+  ;; a backend that does not say it drops the headers may not follow redirects
+  (ok (signals (%sent-trace-headers 'send '() '(:trace-context t) :backend '%traced-backend)
+               'unsupported-operation))
+  (ok (%sent-trace-headers 'send '(:max-redirects 0) '(:trace-context t)
+                           :backend '%traced-backend))
+  (ok (null (%sent-trace-headers 'send '() '() :backend '%traced-backend))))
+
+(deftest trace-context-wrong-value
+  (ok (signals (%sent-trace-headers 'send '(:trace-context "api.example.com") '())
+               'http-error)))
+
+(deftest trace-context-wrong-value
+  (ok (signals (%sent-trace-headers 'send '(:trace-context "api.example.com") '())
+               'http-error)))
+
 (deftest-parametrize one-span-per-request ((function answer status code error-type)
                                            ('send 200 :ok 200 nil)
                                            ('send 404 :error 404 "404")

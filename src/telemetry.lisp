@@ -86,6 +86,74 @@
     (when (%exchange-p exchange)
       (%start-exchange exchange))))
 
+;;; Trace context to the server (#135): only where the caller allows it.
+
+(defparameter +trace-header-names+ '("traceparent" "tracestate" "baggage")
+  "The headers :TRACE-CONTEXT adds. A backend drops them on a redirect to another
+origin.")
+
+(defgeneric backend-drops-trace-context-p (backend)
+  (:documentation
+   "T when BACKEND leaves the headers of +TRACE-HEADER-NAMES+ out of a redirect to
+    another origin, as it does with Authorization. With any other backend a request
+    that carries them must not follow redirects.")
+  (:method ((backend t)) nil))
+
+(defun %trace-option (client request request-reader client-reader)
+  (let ((value (funcall request-reader request)))
+    (if (eq value :client)
+        (and client (funcall client-reader client))
+        value)))
+
+(defun %trace-context-wanted-p (client request)
+  "May REQUEST, whose URL is final, carry its trace context?"
+  (let ((hosts (%trace-option client request
+                              #'http-request-trace-context #'http-client-trace-context)))
+    (unless (or (member hosts '(nil t))
+                (and (listp hosts) (every #'stringp hosts)))
+      (error 'http-error
+             :message (format nil "trace-context is T, NIL or a list of host names, not ~S"
+                              hosts)))
+    (or (eq hosts t)
+        (and hosts
+             (let ((host (nth-value 1 (%request-address request))))
+               (and host (member host hosts :test #'string-equal) t))))))
+
+(defun %drop-old-trace-headers (request)
+  "Take out what an earlier SEND of the same REQUEST added."
+  (let ((old (shiftf (%request-trace-headers request) nil)))
+    (when old
+      (setf (http-request-headers request)
+            (remove-if (lambda (entry) (member entry old :test #'equal))
+                       (http-request-headers request))))))
+
+(defun %apply-trace-context (backend client request)
+  "Give REQUEST the W3C headers of its span where :TRACE-CONTEXT allows, else none.
+   Called by the SEND / SEND-ASYNC :BEFORE methods. A header the caller wrote stays
+   as it is."
+  (%drop-old-trace-headers request)
+  (when (%trace-context-wanted-p client request)
+    (unless (or (backend-drops-trace-context-p backend)
+                (eql 0 (or (http-request-max-redirects request)
+                           (and client (http-client-max-redirects client)))))
+      (error 'unsupported-operation
+             :operation :trace-context
+             :message (format nil "backend ~A would send the trace context on to the target of a redirect; use :max-redirects 0"
+                              (backend-name backend))))
+    (let* ((exchange (%request-exchange request))
+           (named (mapcar #'car (merge-headers (and client (http-client-headers client))
+                                               (http-request-headers request)
+                                               :keep-removed t)))
+           (new (remove-if (lambda (header) (member (car header) named :test #'string-equal))
+                           (stack-telemetry:inject-trace-context
+                            :span (or (and (%exchange-p exchange) (%exchange-span exchange))
+                                      stack-telemetry:*current-span*)
+                            :baggage (%trace-option client request
+                                                    #'http-request-trace-baggage
+                                                    #'http-client-trace-baggage)))))
+      (setf (%request-trace-headers request) new
+            (http-request-headers request) (append (http-request-headers request) new)))))
+
 (defun %note-retry (request attempt response condition)
   "ATTEMPT at REQUEST ended with RESPONSE or CONDITION; another one follows."
   (let ((exchange (%request-exchange request))

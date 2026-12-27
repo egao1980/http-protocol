@@ -28,6 +28,13 @@
          "HTTP-CONNECTION-POOL | T (shared *default-connection-pool*) | NIL.
           Concrete pools are backend subclasses of HTTP-CONNECTION-POOL.")
    (verify :initarg :verify :accessor http-client-verify :initform t)
+   (trace-context :initarg :trace-context :accessor http-client-trace-context :initform nil
+                  :documentation "Whether requests carry the headers of their span
+        (W3C traceparent, tracestate): NIL no, T to every host, or a list of host
+        names: to those only.")
+   (trace-baggage :initarg :trace-baggage :accessor http-client-trace-baggage :initform nil
+                  :documentation "What goes along as W3C baggage where TRACE-CONTEXT
+        allows: keys and entries as STACK-TELEMETRY:INJECT-TRACE-CONTEXT takes them.")
    (http-version :initarg :http-version :accessor http-client-http-version
                  :initform :auto
                  :documentation
@@ -157,10 +164,18 @@
         the request: connect, write or read stop, the connection is not pooled,
         and the request fails with the token's reason. Only a backend with
         BACKEND-SUPPORTS-CANCEL-TOKEN-P takes one.")
+   (trace-context :initarg :trace-context :accessor http-request-trace-context
+                  :initform :client
+                  :documentation "As HTTP-CLIENT-TRACE-CONTEXT; :CLIENT: the client's.")
+   (trace-baggage :initarg :trace-baggage :accessor http-request-trace-baggage
+                  :initform :client
+                  :documentation "As HTTP-CLIENT-TRACE-BAGGAGE; :CLIENT: the client's.")
    (extras :initarg :extras :accessor http-request-extras :initform nil
            :documentation "Plist of backend-specific overrides.")
    (exchange :initform nil :accessor %request-exchange
-             :documentation "Internal: the open telemetry exchange, or :OFF.")))
+             :documentation "Internal: the open telemetry exchange, or :OFF.")
+   (trace-headers :initform nil :accessor %request-trace-headers
+                  :documentation "Internal: the trace headers the last SEND added.")))
 
 (defun http-request-p (x) (typep x 'http-request))
 

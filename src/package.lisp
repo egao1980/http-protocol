@@ -12,8 +12,6 @@
            #:secret-p
            #:make-secret
            #:reveal
-           #:*secret-header-names*
-           #:secret-header-name-p
            #:protect-headers
            #:redact-headers
            #:reveal-headers
@@ -115,6 +113,8 @@
            #:http-client-proxy
            #:http-client-pool
            #:http-client-verify
+           #:http-client-trace-baggage
+           #:http-client-trace-context
            #:http-client-http-version
            #:http-client-defaults
            #:http-file
@@ -152,6 +152,8 @@
            #:http-request-http-version
            #:http-request-raise-for-status
            #:http-request-extras
+           #:http-request-trace-baggage
+           #:http-request-trace-context
            #:normalize-http-version
            #:http-version-preference-p
            #:effective-http-version
@@ -336,6 +338,8 @@
            #:accept-encoding-header-value
            #:call-with-retry
            #:*http-telemetry*
+           #:backend-drops-trace-context-p
+           #:+trace-header-names+
            #:entity-tag
            #:entity-tag-opaque
            #:entity-tag-weak-p

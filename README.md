@@ -147,6 +147,10 @@ in backtraces, condition reports and `describe`. `reveal` unwraps it.
 (http-protocol:protect-headers headers)  ; wrap Authorization, Cookie, x-api-key, …
 ```
 
+Which headers hold a credential is [redaction-protocol](https://github.com/egao1980/redaction-protocol)'s
+`secret-key-p` (0.16.0): also `X-Amz-Security-Token` and `X-Client-Secret`. `redact-proxy-url` gives
+`https://[REDACTED]@proxy.corp:8443`.
+
 `http-request` and `http-client` print method and URL only, never headers or
 `:auth`. A backend that returns T from `backend-keeps-secrets-p`
 (http-backend-async does) keeps the values wrapped until it writes the wire.
@@ -391,6 +395,21 @@ RFC 9110 §8.8.3, §13.1, §14.1.2.
 (let ((http-protocol:*http-telemetry* nil))
   (http:post "https://collector.example/v1/traces" :content payload))
 ```
+
+## Trace context to the server (0.16.0, #135)
+
+A server can make its spans children of the client's when the request carries `traceparent`. By default nothing is sent: trace ids and baggage must not reach an outside host by accident.
+
+```lisp
+(make-http-client backend :trace-context '("api.internal" "billing.internal")  ; T: every host
+                          :trace-baggage '("tenant"))
+(http:get url :trace-context t)    ; one request; NIL turns the client's setting off
+```
+
+- Headers: `traceparent` and `tracestate` of the request's span, or of the current span when the request has none.
+- `:trace-baggage`: only what you name, as `stack-telemetry:inject-trace-context` takes it. It goes only where `:trace-context` allows.
+- A `traceparent`, `tracestate` or `baggage` header of your own stays as it is.
+- Redirects: the headers stay with the first origin (scheme, host, port), like `Authorization`. A backend says that it does this with `backend-drops-trace-context-p`. With one that does not, the request is an `unsupported-operation` error unless `:max-redirects` is 0.
 
 ## Tracking
 

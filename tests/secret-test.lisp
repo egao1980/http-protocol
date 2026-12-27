@@ -46,7 +46,25 @@
     (ok (equal "a" (getf (redact-headers plist) :accept))))
   (let ((ht (make-hash-table :test #'equal)))
     (setf (gethash "cookie" ht) +token+)
-    (ok (string= "[redacted]" (gethash "cookie" (redact-headers ht))))))
+    (ok (string= "[REDACTED]" (gethash "cookie" (redact-headers ht))))))
+
+(deftest-parametrize credential-headers
+    ((name secret)
+     ("Authorization" t)
+     ("Proxy-Authorization" t)
+     ("Set-Cookie" t)
+     ("X-Api-Key" t)
+     ("x-goog-api-key" t)
+     ("X-Auth-Token" t)
+     ;; not in the list of 0.15
+     ("X-Amz-Security-Token" t)
+     ("X-Client-Secret" t)
+     ("X-CSRF-Token" t)
+     ("Accept" nil)
+     ("X-RateLimit-Remaining-Tokens" nil))
+  (let ((headers (list (cons name +token+))))
+    (ok (eq secret (secret-p (cdr (first (protect-headers headers))))))
+    (ok (eq secret (%token-free-p (prin1-to-string (redact-headers headers)))))))
 
 (deftest request-and-client-print-without-headers
   (let* ((req (make-http-request :url "http://h/x"

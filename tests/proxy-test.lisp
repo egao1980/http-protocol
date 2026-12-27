@@ -340,12 +340,12 @@
         (ok (eq :https (proxy-kind (resolve-proxy cfg "https://origin.test/"))))
         (ok (null (resolve-proxy cfg "http://origin.test/")))))))
 
-(deftest redact-proxy-url-drops-userinfo
-  (ok (string= "https://proxy.corp:8443"
-               (string-right-trim "/" (redact-proxy-url "https://user:secret@proxy.corp:8443"))))
-  (ok (not (search "secret" (redact-proxy-url "https://user:secret@proxy.corp:8443"))))
-  (ok (not (search "user" (redact-proxy-url (quri:uri "https://user:secret@proxy.corp")))))
-  (ok (search "proxy.corp" (redact-proxy-url "http://proxy.corp:3128")))
+(deftest redact-proxy-url-hides-userinfo
+  (ok (string= "https://[REDACTED]@proxy.corp:8443"
+               (redact-proxy-url "https://user:secret@proxy.corp:8443")))
+  (ok (string= "https://[REDACTED]@proxy.corp"
+               (redact-proxy-url (quri:uri "https://user:secret@proxy.corp"))))
+  (ok (string= "http://proxy.corp:3128" (redact-proxy-url "http://proxy.corp:3128")))
   (ok (null (redact-proxy-url nil))))
 
 (deftest proxy-tls-unsupported-condition

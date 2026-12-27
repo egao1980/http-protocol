@@ -550,19 +550,12 @@
   (eq (proxy-kind proxy-url) :https))
 
 (defun redact-proxy-url (proxy-url)
-  "PROXY-URL (a string or a QURI:URI) as a string without its userinfo, for
-   conditions and logs: the user and password a proxy URL carries never
-   print. NIL stays NIL."
+  "PROXY-URL (a string or a QURI:URI) for conditions and logs, with the user and
+   password replaced (REDACTION-PROTOCOL:REDACT-URL). NIL stays NIL."
   (when proxy-url
-    (let ((u (quri:uri (if (stringp proxy-url)
-                           proxy-url
-                           (princ-to-string proxy-url)))))
-      (if (quri:uri-userinfo u)
-          (quri:render-uri (quri:make-uri :scheme (quri:uri-scheme u)
-                                          :host (quri:uri-host u)
-                                          :port (quri:uri-port u)
-                                          :path (quri:uri-path u)))
-          (quri:render-uri u)))))
+    (redaction-protocol:redact-url (if (stringp proxy-url)
+                                       proxy-url
+                                       (quri:render-uri proxy-url)))))
 
 (defun socks-remote-dns-p (scheme)
   "True when the proxy should resolve the hostname (socks5h / socks4a)."

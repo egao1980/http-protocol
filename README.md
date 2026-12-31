@@ -171,6 +171,24 @@ or the request names one (the shape of requests' `python-requests/<version>`).
 `send` / `send-async` add it in their `:before` methods
 (`apply-default-user-agent!`), so every backend sends the same header.
 
+## System proxy on Windows (0.17.0, #137)
+
+`http-protocol` depends on protocols only; you load the backends. Reading the
+Windows proxy settings from the registry runs `reg query`, so it needs a
+`process-protocol` backend. Before 0.17.0 `process-backend-uiop` came with
+`http-protocol`; now name one yourself:
+
+```lisp
+:depends-on ("http-protocol" "process-backend-uiop")
+```
+
+Without one, the lookup signals the warning `system-proxy-unavailable` and goes
+on: requests still work, with `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` /
+`NO_PROXY` and any `:proxy` you give, but not the proxy, the exceptions or the
+PAC URL set in the Windows settings. `:use-system-proxy nil` skips the lookup.
+To refuse such requests, turn the warning into an error with `handler-bind`.
+Other systems never read a registry and need no process backend.
+
 ## Client and request headers
 
 Backends build the wire headers with `merge-headers`, the way requests merges

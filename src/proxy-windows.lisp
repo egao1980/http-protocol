@@ -104,10 +104,13 @@
           :auto-config-url (value "AutoConfigURL"))))
 
 (defmethod load-proxy-system-platform ((config http-proxy-config) &key)
-  "Fill from registry only when env left slots empty. PAC → SYSTEM-AUTOMATIC-P."
+  "Fill from registry only when env left slots empty. PAC → SYSTEM-AUTOMATIC-P.
+Without a process backend the registry is not read: SYSTEM-PROXY-UNAVAILABLE."
   (unless (and (%windows-p) (proxy-config-use-system-proxy config))
     (return-from load-proxy-system-platform nil))
-  (let* ((settings (windows-internet-settings))
+  (let* ((settings (if process-protocol:*process-backend*
+                       (windows-internet-settings)
+                       (warn 'system-proxy-unavailable)))
          (enable (eql (getf settings :proxy-enable) 1))
          (server (getf settings :proxy-server))
          (override (getf settings :proxy-override))

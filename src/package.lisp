@@ -347,7 +347,8 @@
            #:parse-entity-tags
            #:entity-tag-match-p
            #:parse-byte-ranges
-           #:resolve-byte-range))
+           #:resolve-byte-range
+           #:system-proxy-unavailable))
 
 (defpackage #:http
   (:use #:cl #:http-protocol)

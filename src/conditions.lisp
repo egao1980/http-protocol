@@ -54,6 +54,14 @@
                      (redact-proxy-url (proxy-tls-unsupported-proxy c))
                      (http-error-message c)))))
 
+(define-condition system-proxy-unavailable (warning) ()
+  (:documentation
+   "The Windows system proxy settings were not read, because reading the
+    registry needs a process backend and PROCESS-PROTOCOL:*PROCESS-BACKEND* is
+    NIL (#137). The proxy environment variables still count. MUFFLE-WARNING
+    goes on without the registry settings.")
+  (:report "The Windows system proxy settings were not read: no process backend is loaded. Load one (such as the system process-backend-uiop), or give :PROXY or :USE-SYSTEM-PROXY NIL."))
+
 (define-condition http-connection-error (http-error) ())
 
 (define-condition http-incomplete-response (http-protocol-error http-connection-error)

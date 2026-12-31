@@ -270,6 +270,50 @@
                                        (%reg-output "ProxyEnable" "REG_DWORD" "0x1"))))
   (ok (null (parse-windows-reg-output "ProxyEnable" ""))))
 
+(defmacro %without-proxy-environment (&body body)
+  `(with-env (("HTTPS_PROXY" nil) ("https_proxy" nil)
+              ("HTTP_PROXY" nil) ("http_proxy" nil)
+              ("ALL_PROXY" nil) ("all_proxy" nil)
+              ("NO_PROXY" nil) ("no_proxy" nil))
+     ,@body))
+
+(defun %system-proxy-warnings (thunk)
+  "Call THUNK, muffling SYSTEM-PROXY-UNAVAILABLE → (values result count)."
+  (let ((count 0))
+    (values (handler-bind ((system-proxy-unavailable
+                             (lambda (c)
+                               (incf count)
+                               (muffle-warning c))))
+              (funcall thunk))
+            count)))
+
+;;; #137: the backend is the caller's choice.
+(deftest system-proxy-without-process-backend
+  (%without-proxy-environment
+   (let ((process-protocol:*process-backend* nil))
+     (testing "the registry cannot be read: a warning, and the lookup goes on"
+       (multiple-value-bind (config count)
+           (%system-proxy-warnings (lambda () (make-http-proxy-config)))
+         (ok (= count (if (uiop:os-windows-p) 1 0)))
+         (ok (null (proxy-config-proxy config)))
+         (ok (eq (and (uiop:os-windows-p) t)
+                 (and (proxy-config-system-automatic-p config) t)))))
+     (testing "no lookup, no warning"
+       (ok (= 0 (nth-value 1 (%system-proxy-warnings
+                              (lambda () (make-http-proxy-config :use-system-proxy nil))))))
+       (ok (= 0 (nth-value 1 (%system-proxy-warnings
+                              (lambda () (make-http-proxy-config :proxy "http://p:1")))))))))
+  (testing "the report says what to do"
+    (let ((report (princ-to-string (make-condition 'system-proxy-unavailable))))
+      (ok (search "process backend" report))
+      (ok (search "process-backend-uiop" report)))))
+
+(deftest system-proxy-with-process-backend
+  (%without-proxy-environment
+   (ok process-protocol:*process-backend*)
+   (ok (= 0 (nth-value 1 (%system-proxy-warnings
+                          (lambda () (make-http-proxy-config))))))))
+
 (deftest proxy-next-hop-single
   "One proxy per request — PROXY-NEXT-HOP → (scheme . host)."
   (let ((cfg (make-http-proxy-config

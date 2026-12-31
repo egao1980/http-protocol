@@ -35,3 +35,33 @@
     (ok (eq symbol 'http-protocol:http-error-message)))
   (let ((condition (make-condition 'http-protocol:http-error :message "boom")))
     (ok (equal "boom" (http-protocol:http-error-message condition)))))
+
+(defun %dependency-name (dependency)
+  "The system name in DEPENDENCY, an element of ASDF:SYSTEM-DEPENDS-ON, or NIL."
+  (cond ((atom dependency) (string-downcase dependency))
+        ((eq (first dependency) :version) (%dependency-name (second dependency)))
+        ((eq (first dependency) :feature) (%dependency-name (third dependency)))))
+
+(defun %dependency-closure (root)
+  "Names of the systems loading ROOT loads, those of every :FEATURE included."
+  (let ((seen '())
+        (queue (list root)))
+    (loop while queue
+          do (let ((name (pop queue)))
+               (unless (member name seen :test #'string=)
+                 (push name seen)
+                 (let ((system (asdf:find-system name nil)))
+                   (when system
+                     (dolist (dependency (append (asdf:system-defsystem-depends-on system)
+                                                 (asdf:system-depends-on system)))
+                       (let ((dependency-name (%dependency-name dependency)))
+                         (when dependency-name
+                           (push dependency-name queue)))))))))
+    (nreverse seen)))
+
+(deftest no-specific-backend-in-dependencies
+  "The user picks backends at load time: http-protocol loads protocols only (#137)."
+  (let ((closure (%dependency-closure "http-protocol")))
+    (ok (member "process-protocol" closure :test #'string=))
+    (ok (equal '() (remove-if-not (lambda (name) (search "-backend-" name))
+                                  closure)))))

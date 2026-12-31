@@ -1,5 +1,5 @@
 (defsystem "http-protocol"
-  :version "0.16.0"
+  :version "0.17.0"
   :description "CLOS HTTP client protocol for cl-stack (generics + Content-Encoding + facade)"
   :author "Nikolai Matiushev"
   :license "MIT"
@@ -9,7 +9,8 @@
                (:version "mime-protocol" "0.6.0")
                (:version "secrets-protocol" "0.1.3")
                (:version "redaction-protocol" "0.1.0")
-               (:version "process-protocol" "0.5.0") (:version "process-backend-uiop" "0.3.5")
+               ;; Protocols only: the user loads the backends (#137).
+               (:version "process-protocol" "0.5.0")
                (:version "concurrency-protocol" "0.1.0")
                (:version "telemetry-protocol" "0.9.0")
                (:version "log-protocol" "0.3.0"))
@@ -53,6 +54,8 @@
                ;; live-decode-test: the paced source. The tests with a real
                ;; gzip decoder are in http-encoding-chipz.
                "compression-protocol/testing"
+               ;; proxy-test: reads the Windows registry through a process
+               (:version "process-backend-uiop" "0.3.5")
                "babel")
   :pathname "tests"
   :serial t
